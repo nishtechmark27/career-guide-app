@@ -6,6 +6,7 @@ import { PhoneFrame } from './components/PhoneFrame';
 import { SplashScreen } from './screens/SplashScreen';
 import { LoginScreen } from './screens/LoginScreen';
 import { RegisterScreen } from './screens/RegisterScreen';
+import { OtpVerificationScreen } from './screens/OtpVerificationScreen';
 import { ForgotPasswordScreen } from './screens/ForgotPasswordScreen';
 import { DashboardScreen } from './screens/DashboardScreen';
 import { CareerExplorerScreen } from './screens/CareerExplorerScreen';
@@ -22,7 +23,7 @@ import { NotificationsScreen } from './screens/NotificationsScreen';
 import { ProfileScreen } from './screens/ProfileScreen';
 
 const ScreenRouter = () => {
-  const { currentScreen } = useApp();
+  const { currentScreen, pendingAuth, completeAuth, navigate } = useApp();
 
   switch (currentScreen) {
     case 'splash':
@@ -31,6 +32,15 @@ const ScreenRouter = () => {
       return <LoginScreen />;
     case 'register':
       return <RegisterScreen />;
+    case 'otp-verify':
+      return (
+        <OtpVerificationScreen
+          email={pendingAuth?.email || 'student@email.com'}
+          purpose={pendingAuth?.purpose || 'login'}
+          onSuccess={(u, t) => completeAuth(u, t)}
+          onBackOrChangeEmail={() => navigate(pendingAuth?.purpose === 'registration' ? 'register' : 'login')}
+        />
+      );
     case 'forgot-password':
       return <ForgotPasswordScreen />;
     case 'dashboard':

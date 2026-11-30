@@ -27,6 +27,7 @@ export const AppProvider = ({ children }) => {
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
     return localStorage.getItem('cg_auth') === 'true';
   });
+  const [pendingAuth, setPendingAuth] = useState(null); // { purpose: 'login' | 'registration', email, ... }
 
   // Navigation Stack
   const [currentScreen, setCurrentScreen] = useState(() => {
@@ -107,6 +108,13 @@ export const AppProvider = ({ children }) => {
 
   // Navigation Handlers
   const navigate = (screenName, payload = null) => {
+    // Protected routes: users cannot access dashboard or portal features without completing OTP verification
+    const publicScreens = ['splash', 'login', 'register', 'forgot-password', 'otp-verify'];
+    let targetScreen = screenName;
+    if (!isAuthenticated && !publicScreens.includes(screenName)) {
+      targetScreen = 'login';
+    }
+
     if (payload?.career) setSelectedCareer(payload.career);
     if (payload?.opportunity) setSelectedOpportunity(payload.opportunity);
     if (payload?.opportunityTab) setActiveOpportunityTab(payload.opportunityTab);
@@ -116,8 +124,8 @@ export const AppProvider = ({ children }) => {
       setQuizAnswers({});
     }
 
-    setHistoryStack(prev => [...prev, screenName]);
-    setCurrentScreen(screenName);
+    setHistoryStack(prev => [...prev, targetScreen]);
+    setCurrentScreen(targetScreen);
   };
 
   const goBack = () => {
@@ -133,30 +141,16 @@ export const AppProvider = ({ children }) => {
   };
 
   // Auth Operations
-  const login = (email, password) => {
-    setUser(prev => ({
-      ...prev,
-      email: email || prev.email,
-      name: email ? email.split('@')[0] : prev.name
-    }));
-    setIsAuthenticated(true);
-    navigate('dashboard');
-  };
-
-  const register = (fullName, email, password) => {
-    setUser({
-      name: fullName || "Student",
-      email: email || "student@email.com",
-      educationLevel: "Undergraduate (Computer Science)",
-      interests: ["Tech", "Machine Learning"],
-      avatar: null,
-      joinDate: "October 2026"
-    });
+  const completeAuth = (userData, token) => {
+    if (token) localStorage.setItem('cg_token', token);
+    setUser(userData);
     setIsAuthenticated(true);
     navigate('dashboard');
   };
 
   const logout = () => {
+    localStorage.removeItem('cg_token');
+    localStorage.removeItem('cg_auth');
     setIsAuthenticated(false);
     navigate('login');
   };
@@ -251,8 +245,9 @@ export const AppProvider = ({ children }) => {
         user,
         setUser,
         isAuthenticated,
-        login,
-        register,
+        pendingAuth,
+        setPendingAuth,
+        completeAuth,
         logout,
         currentScreen,
         setCurrentScreen,

@@ -1,38 +1,74 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { api } from '../services/api';
+import { OtpVerificationScreen } from './OtpVerificationScreen';
 
 export const LoginScreen = () => {
-  const { login, navigate } = useApp();
+  const { completeAuth, navigate } = useApp();
   const [email, setEmail] = useState('student@email.com');
   const [password, setPassword] = useState('password123');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [showOtp, setShowOtp] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!email.trim() || !password.trim()) {
-      setError('Please fill in both fields');
+      setError('Please fill in both email and password.');
       return;
     }
-    login(email, password);
+
+    setLoading(true);
+    setError('');
+
+    try {
+      // Step 1: Validate credentials and request OTP
+      const res = await api.requestLoginOtp(email.trim(), password);
+      if (res.success) {
+        setShowOtp(true);
+      } else {
+        setError(res.error || 'Failed to request login OTP.');
+      }
+    } catch (err) {
+      setError(err.message || 'Invalid email or password.');
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const handleDemoLogin = () => {
-    login('student@email.com', 'demo');
-  };
+  // If OTP request succeeded, render the mandatory OTP verification screen
+  if (showOtp) {
+    return (
+      <OtpVerificationScreen
+        email={email.trim()}
+        purpose="login"
+        onSuccess={(user, token) => {
+          completeAuth(user, token);
+        }}
+        onBackOrChangeEmail={() => {
+          setShowOtp(false);
+          setError('');
+        }}
+      />
+    );
+  }
 
   return (
-    <div className="figma-content auth-content">
+    <div className="figma-content auth-content" style={{ maxWidth: '420px', margin: '0 auto' }}>
       <h1 className="title-large">Welcome back</h1>
-      <p className="subtitle-text">Log in to continue your career journey.</p>
+      <p className="subtitle-text">Log in with your credentials. A secure 6-digit OTP will be sent to your email.</p>
 
       {error && (
         <div style={{
           width: '100%',
-          padding: '8px 12px',
-          background: '#FFEAEA',
-          color: '#D32F2F',
+          padding: '10px 14px',
+          background: '#FEE2E2',
+          borderLeft: '4px solid #EF4444',
+          color: '#B91C1C',
           borderRadius: '8px',
-          fontSize: '13px'
+          fontSize: '13px',
+          lineHeight: 1.4,
+          marginBottom: '14px'
         }}>
           {error}
         </div>
@@ -46,7 +82,7 @@ export const LoginScreen = () => {
             id="login-email"
             type="email"
             className="form-input-box"
-            placeholder="Enter email"
+            placeholder="Enter registered email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
@@ -83,19 +119,29 @@ export const LoginScreen = () => {
           />
         </div>
 
-        {/* Button/Primary */}
-        <button id="login-submit" type="submit" className="btn-primary" style={{ marginTop: '8px' }}>
-          <span>Log in</span>
-        </button>
+        {/* Security Notice */}
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '6px',
+          fontSize: '12px',
+          color: '#64748B',
+          background: '#F8FAFC',
+          padding: '8px 12px',
+          borderRadius: '8px'
+        }}>
+          <span>🔒 Two-Factor OTP verification is required for every login attempt.</span>
+        </div>
 
-        {/* Demo Fast Login for Reviewers */}
+        {/* Button/Primary */}
         <button
-          type="button"
-          onClick={handleDemoLogin}
-          className="btn-ghost"
-          style={{ height: '38px', fontSize: '13px' }}
+          id="login-submit"
+          type="submit"
+          className="btn-primary"
+          disabled={loading}
+          style={{ marginTop: '8px', height: '46px', opacity: loading ? 0.7 : 1 }}
         >
-          <span>⚡ Fast Demo Login (Student)</span>
+          <span>{loading ? 'Sending OTP Code...' : 'Continue with OTP →'}</span>
         </button>
 
         {/* New here? Create an account */}
@@ -111,3 +157,5 @@ export const LoginScreen = () => {
     </div>
   );
 };
+
+export default LoginScreen;

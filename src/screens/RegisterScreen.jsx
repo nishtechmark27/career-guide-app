@@ -1,35 +1,87 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { api } from '../services/api';
+import { OtpVerificationScreen } from './OtpVerificationScreen';
 
 export const RegisterScreen = () => {
-  const { register, navigate } = useApp();
+  const { completeAuth, navigate } = useApp();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [showOtp, setShowOtp] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!fullName.trim() || !email.trim() || !password.trim()) {
-      setError('Please complete all fields');
+    if (!fullName.trim() || !email.trim() || !phone.trim() || !password.trim()) {
+      setError('Please fill in all fields (name, email, phone, and password).');
       return;
     }
-    register(fullName, email, password);
+
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters long.');
+      return;
+    }
+
+    setLoading(true);
+    setError('');
+
+    try {
+      // Step 1: Request registration OTP. Account is NOT created yet.
+      const res = await api.requestRegisterOtp({
+        name: fullName.trim(),
+        email: email.trim(),
+        phone: phone.trim(),
+        password
+      });
+
+      if (res.success) {
+        setShowOtp(true);
+      } else {
+        setError(res.error || 'Failed to send verification OTP.');
+      }
+    } catch (err) {
+      setError(err.message || 'Registration failed. Please check your details.');
+    } finally {
+      setLoading(false);
+    }
   };
 
+  // If OTP has been dispatched, display mandatory OTP Verification
+  if (showOtp) {
+    return (
+      <OtpVerificationScreen
+        email={email.trim()}
+        purpose="registration"
+        onSuccess={(user, token) => {
+          completeAuth(user, token);
+        }}
+        onBackOrChangeEmail={() => {
+          setShowOtp(false);
+          setError('');
+        }}
+      />
+    );
+  }
+
   return (
-    <div className="figma-content auth-content">
+    <div className="figma-content auth-content" style={{ maxWidth: '420px', margin: '0 auto' }}>
       <h1 className="title-large">Create account</h1>
-      <p className="subtitle-text">Get career matches in minutes.</p>
+      <p className="subtitle-text">Fill in your details. A 6-digit OTP will be sent to activate your account.</p>
 
       {error && (
         <div style={{
           width: '100%',
-          padding: '8px 12px',
-          background: '#FFEAEA',
-          color: '#D32F2F',
+          padding: '10px 14px',
+          background: '#FEE2E2',
+          borderLeft: '4px solid #EF4444',
+          color: '#B91C1C',
           borderRadius: '8px',
-          fontSize: '13px'
+          fontSize: '13px',
+          lineHeight: 1.4,
+          marginBottom: '14px'
         }}>
           {error}
         </div>
@@ -43,7 +95,7 @@ export const RegisterScreen = () => {
             id="register-name"
             type="text"
             className="form-input-box"
-            placeholder="Enter full name"
+            placeholder="e.g. Rahul Sharma"
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
             required
@@ -52,14 +104,28 @@ export const RegisterScreen = () => {
 
         {/* Field/Email */}
         <div className="form-field-group">
-          <label className="field-label" htmlFor="register-email">Email</label>
+          <label className="field-label" htmlFor="register-email">Email Address</label>
           <input
             id="register-email"
             type="email"
             className="form-input-box"
-            placeholder="Enter email"
+            placeholder="name@example.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+        </div>
+
+        {/* Field/Phone Number */}
+        <div className="form-field-group">
+          <label className="field-label" htmlFor="register-phone">Phone Number</label>
+          <input
+            id="register-phone"
+            type="tel"
+            className="form-input-box"
+            placeholder="+91 98765 43210"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
             required
           />
         </div>
@@ -71,16 +137,36 @@ export const RegisterScreen = () => {
             id="register-password"
             type="password"
             className="form-input-box"
-            placeholder="••••••••"
+            placeholder="At least 6 characters"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
           />
         </div>
 
+        {/* Notice */}
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '6px',
+          fontSize: '12px',
+          color: '#64748B',
+          background: '#F8FAFC',
+          padding: '8px 12px',
+          borderRadius: '8px'
+        }}>
+          <span>✉️ A 6-digit verification code will be sent to your email to activate your account.</span>
+        </div>
+
         {/* Button/Primary */}
-        <button id="register-submit" type="submit" className="btn-primary" style={{ marginTop: '8px' }}>
-          <span>Create account</span>
+        <button
+          id="register-submit"
+          type="submit"
+          className="btn-primary"
+          disabled={loading}
+          style={{ marginTop: '8px', height: '46px', opacity: loading ? 0.7 : 1 }}
+        >
+          <span>{loading ? 'Sending Verification OTP...' : 'Send OTP & Create Account →'}</span>
         </button>
 
         {/* Already registered? Log in */}
@@ -96,3 +182,5 @@ export const RegisterScreen = () => {
     </div>
   );
 };
+
+export default RegisterScreen;

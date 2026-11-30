@@ -13,3 +13,4 @@ export { Application } from './Application.js';
 export { Bookmark } from './Bookmark.js';
 export { Feedback } from './Feedback.js';
 export { Reminder } from './Reminder.js';
+export { OtpVerification } from './OtpVerification.js';

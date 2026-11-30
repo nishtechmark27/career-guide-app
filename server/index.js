@@ -20,8 +20,10 @@ import {
   Application,
   Bookmark,
   Feedback,
-  Reminder
+  Reminder,
+  OtpVerification
 } from './models/index.js';
+import { hashOtp, generate6DigitOtp, sendOtpEmail } from './services/emailService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -87,7 +89,8 @@ app.get('/api/health', async (req, res) => {
       placementsCount,
       notificationsCount,
       adminsCount,
-      appsCount
+      appsCount,
+      otpsCount
     ] = await Promise.all([
       User.countDocuments().catch(() => 0),
       StudentProfile.countDocuments().catch(() => 0),
@@ -100,7 +103,8 @@ app.get('/api/health', async (req, res) => {
       Placement.countDocuments().catch(() => 0),
       Notification.countDocuments().catch(() => 0),
       Admin.countDocuments().catch(() => 0),
-      Application.countDocuments().catch(() => 0)
+      Application.countDocuments().catch(() => 0),
+      OtpVerification.countDocuments().catch(() => 0)
     ]);
 
     res.json({
@@ -123,7 +127,8 @@ app.get('/api/health', async (req, res) => {
           placements: placementsCount,
           notifications: notificationsCount,
           admins: adminsCount,
-          applications: appsCount
+          applications: appsCount,
+          otp_verifications: otpsCount
         }
       },
       timestamp: new Date().toISOString()
@@ -134,94 +139,430 @@ app.get('/api/health', async (req, res) => {
 });
 
 // -----------------------------------------------------------------------------
-// 2. AUTHENTICATION & STUDENT PROFILES
+// 2. MANDATORY OTP-BASED AUTHENTICATION & STUDENT PROFILES
 // -----------------------------------------------------------------------------
-app.post('/api/auth/login', async (req, res) => {
-  try {
-    const { email, password } = req.body;
-    if (!email) return res.status(400).json({ error: 'Email is required' });
 
-    let user = await User.findOne({ email: email.toLowerCase().trim() });
-    if (!user) {
-      // Auto-provision demo account for immediate usability
-      const isAdm = email.toLowerCase().includes('admin');
-      user = await User.create({
-        name: isAdm ? 'Platform Administrator' : (email.split('@')[0] || 'Student User'),
-        email: email.toLowerCase().trim(),
-        password: password || 'password123',
-        role: isAdm ? 'admin' : 'student'
-      });
-      if (!isAdm) {
-        await StudentProfile.create({
-          user: user._id,
-          educationLevel: 'Undergraduate',
-          college: 'University College',
-          targetCareer: 'AI/ML Engineer'
-        });
-      }
+// Helper to sanitize user output
+const formatUserResponse = (user, profile) => ({
+  id: user._id,
+  name: user.name,
+  email: user.email,
+  phone: user.phone || '',
+  role: user.role,
+  avatar: user.avatar || null,
+  isActive: user.isActive !== false,
+  educationLevel: profile?.educationLevel || 'Undergraduate',
+  college: profile?.college || '',
+  stream: profile?.stream || 'Computer Science',
+  targetCareer: profile?.targetCareer || 'AI/ML Engineer',
+  skills: profile?.skills || []
+});
+
+/**
+ * 1. ACCOUNT CREATION - STEP 1: REQUEST REGISTRATION OTP
+ * Validates details, generates 6-digit OTP, sends via email, stores hashed OTP.
+ * User account is NOT created yet.
+ */
+app.post('/api/auth/register/request-otp', async (req, res) => {
+  try {
+    const { name, email, phone, password, educationLevel, college, stream } = req.body;
+
+    if (!name || !email || !phone || !password) {
+      return res.status(400).json({ error: 'Name, email, phone number, and password are all required.' });
     }
 
-    const profile = await StudentProfile.findOne({ user: user._id });
+    const cleanEmail = email.toLowerCase().trim();
+    const emailRegex = /^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,3})+$/;
+    if (!emailRegex.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+
+    if (password.length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters long.' });
+    }
+
+    // Check if account already exists
+    const existing = await User.findOne({ email: cleanEmail });
+    if (existing) {
+      return res.status(400).json({ error: 'An account with this email already exists. Please log in.' });
+    }
+
+    // Rate Limiting: 30-second cooldown
+    const latestOtp = await OtpVerification.findOne({ email: cleanEmail, purpose: 'registration' }).sort({ createdAt: -1 });
+    if (latestOtp && (Date.now() - new Date(latestOtp.createdAt).getTime()) < 30000) {
+      const remainingSeconds = Math.ceil((30000 - (Date.now() - new Date(latestOtp.createdAt).getTime())) / 1000);
+      return res.status(429).json({
+        error: `Please wait ${remainingSeconds} seconds before requesting a new OTP.`,
+        cooldownRemaining: remainingSeconds
+      });
+    }
+
+    // Invalidate previous OTPs for this email and registration purpose
+    await OtpVerification.deleteMany({ email: cleanEmail, purpose: 'registration' });
+
+    // Generate unique 6-digit OTP and hash it
+    const otp = generate6DigitOtp();
+    const hashedOtp = hashOtp(otp, cleanEmail);
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+
+    await OtpVerification.create({
+      email: cleanEmail,
+      hashedOtp,
+      purpose: 'registration',
+      registrationData: {
+        name: name.trim(),
+        email: cleanEmail,
+        phone: phone.trim(),
+        password,
+        educationLevel: educationLevel || 'Undergraduate',
+        college: college || '',
+        stream: stream || 'Computer Science'
+      },
+      expiresAt,
+      attempts: 0,
+      isVerified: false
+    });
+
+    // Send professional HTML email via Nodemailer
+    await sendOtpEmail({ to: cleanEmail, otp, purpose: 'registration' });
 
     res.json({
       success: true,
-      token: `token_${user._id}_${Date.now()}`,
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        avatar: user.avatar,
-        educationLevel: profile?.educationLevel || 'Undergraduate',
-        college: profile?.college || '',
-        bio: profile?.bio || '',
-        targetCareer: profile?.targetCareer || '',
-        skills: profile?.skills || []
-      }
+      message: 'A 6-digit verification code has been sent to your email address.',
+      email: cleanEmail,
+      expiresInMinutes: 5,
+      cooldownSeconds: 30
     });
   } catch (err) {
+    console.error('Error in register/request-otp:', err);
     res.status(500).json({ error: err.message });
   }
 });
 
-app.post('/api/auth/register', async (req, res) => {
+/**
+ * 1. ACCOUNT CREATION - STEP 2: VERIFY OTP AND ACTIVATE ACCOUNT
+ * Verifies the 6-digit OTP. Creates and activates user ONLY upon successful verification.
+ */
+app.post('/api/auth/register/verify-otp', async (req, res) => {
   try {
-    const { name, email, password, educationLevel, college, stream, skills } = req.body;
-    if (!name || !email) return res.status(400).json({ error: 'Name and email are required' });
+    const { email, otp } = req.body;
+    if (!email || !otp) {
+      return res.status(400).json({ error: 'Email and 6-digit OTP code are required.' });
+    }
 
-    const existing = await User.findOne({ email: email.toLowerCase().trim() });
-    if (existing) return res.status(400).json({ error: 'An account with this email already exists' });
+    const cleanEmail = email.toLowerCase().trim();
+    const cleanOtp = otp.toString().trim();
 
+    const record = await OtpVerification.findOne({
+      email: cleanEmail,
+      purpose: 'registration',
+      isVerified: false
+    }).sort({ createdAt: -1 });
+
+    if (!record) {
+      return res.status(400).json({ error: 'No active registration OTP found for this email. Please request a new code.' });
+    }
+
+    // Check expiration (5 minutes)
+    if (new Date() > new Date(record.expiresAt)) {
+      await OtpVerification.deleteOne({ _id: record._id });
+      return res.status(400).json({ error: 'OTP has expired. Verification codes are valid for 5 minutes. Please request a new OTP.' });
+    }
+
+    // Check maximum attempts (5)
+    if (record.attempts >= 5) {
+      await OtpVerification.deleteOne({ _id: record._id });
+      return res.status(400).json({ error: 'Maximum incorrect attempts (5) exceeded. This OTP has been invalidated. Please request a new OTP.' });
+    }
+
+    // Verify hashed OTP
+    const expectedHash = hashOtp(cleanOtp, cleanEmail);
+    if (expectedHash !== record.hashedOtp) {
+      record.attempts += 1;
+      await record.save();
+      const remaining = 5 - record.attempts;
+      return res.status(400).json({
+        error: remaining > 0 
+          ? `Invalid OTP code. You have ${remaining} attempt${remaining > 1 ? 's' : ''} remaining.`
+          : 'Invalid OTP code. Maximum attempts exceeded. Please request a new OTP.',
+        remainingAttempts: remaining
+      });
+    }
+
+    // OTP Verified! Mark verified and create account NOW
+    record.isVerified = true;
+    await record.save();
+
+    const reg = record.registrationData || {};
     const newUser = await User.create({
-      name: name.trim(),
-      email: email.toLowerCase().trim(),
-      password: password || 'password123',
-      role: 'student'
+      name: reg.name,
+      email: reg.email,
+      phone: reg.phone,
+      password: reg.password,
+      role: 'student',
+      isActive: true
     });
 
     const newProfile = await StudentProfile.create({
       user: newUser._id,
-      educationLevel: educationLevel || 'Undergraduate',
-      college: college || 'University College',
-      stream: stream || 'Computer Science',
-      skills: skills || ['Problem Solving']
+      educationLevel: reg.educationLevel || 'Undergraduate',
+      college: reg.college || '',
+      stream: reg.stream || 'Computer Science',
+      skills: ['Problem Solving', 'Communication']
     });
+
+    // Clean up OTP records for this email
+    await OtpVerification.deleteMany({ email: cleanEmail, purpose: 'registration' });
+
+    // Issue JWT token
+    const token = `token_${newUser._id}_${Date.now()}`;
 
     res.status(201).json({
       success: true,
-      token: `token_${newUser._id}_${Date.now()}`,
-      user: {
-        id: newUser._id,
-        name: newUser.name,
-        email: newUser.email,
-        role: newUser.role,
-        educationLevel: newProfile.educationLevel,
-        college: newProfile.college
-      }
+      message: 'Account created and verified successfully!',
+      token,
+      user: formatUserResponse(newUser, newProfile)
     });
   } catch (err) {
+    console.error('Error in register/verify-otp:', err);
     res.status(500).json({ error: err.message });
   }
+});
+
+/**
+ * 2. EVERY LOGIN - STEP 1: VALIDATE CREDENTIALS & SEND LOGIN OTP
+ * Validates email & password. If valid, generates a new 6-digit OTP and sends to email.
+ * Access is NOT granted yet.
+ */
+app.post('/api/auth/login/request-otp', async (req, res) => {
+  try {
+    const { email, password } = req.body;
+    if (!email || !password) {
+      return res.status(400).json({ error: 'Both email and password are required.' });
+    }
+
+    const cleanEmail = email.toLowerCase().trim();
+
+    // Check credentials (Never reveal whether an email address is registered on failure)
+    const user = await User.findOne({ email: cleanEmail });
+    if (!user || user.password !== password) {
+      return res.status(401).json({ error: 'Invalid email or password.' });
+    }
+
+    if (user.isActive === false) {
+      return res.status(403).json({ error: 'Your account is currently deactivated. Please contact support.' });
+    }
+
+    // Rate Limiting: 30-second cooldown
+    const latestOtp = await OtpVerification.findOne({ email: cleanEmail, purpose: 'login' }).sort({ createdAt: -1 });
+    if (latestOtp && (Date.now() - new Date(latestOtp.createdAt).getTime()) < 30000) {
+      const remainingSeconds = Math.ceil((30000 - (Date.now() - new Date(latestOtp.createdAt).getTime())) / 1000);
+      return res.status(429).json({
+        error: `Please wait ${remainingSeconds} seconds before requesting a new login OTP.`,
+        cooldownRemaining: remainingSeconds
+      });
+    }
+
+    // Invalidate previous login OTPs
+    await OtpVerification.deleteMany({ email: cleanEmail, purpose: 'login' });
+
+    // Generate new 6-digit OTP for every login attempt
+    const otp = generate6DigitOtp();
+    const hashedOtp = hashOtp(otp, cleanEmail);
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+
+    await OtpVerification.create({
+      userId: user._id,
+      email: cleanEmail,
+      hashedOtp,
+      purpose: 'login',
+      expiresAt,
+      attempts: 0,
+      isVerified: false
+    });
+
+    // Send professional HTML email via Nodemailer
+    await sendOtpEmail({ to: cleanEmail, otp, purpose: 'login' });
+
+    res.json({
+      success: true,
+      message: 'A 6-digit login verification code has been sent to your registered email address.',
+      email: cleanEmail,
+      expiresInMinutes: 5,
+      cooldownSeconds: 30
+    });
+  } catch (err) {
+    console.error('Error in login/request-otp:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * 2. EVERY LOGIN - STEP 2: VERIFY LOGIN OTP AND ISSUE AUTH SESSION
+ * Validates OTP. Authenticated session token is created ONLY after successful verification.
+ */
+app.post('/api/auth/login/verify-otp', async (req, res) => {
+  try {
+    const { email, otp } = req.body;
+    if (!email || !otp) {
+      return res.status(400).json({ error: 'Email and 6-digit OTP code are required.' });
+    }
+
+    const cleanEmail = email.toLowerCase().trim();
+    const cleanOtp = otp.toString().trim();
+
+    const record = await OtpVerification.findOne({
+      email: cleanEmail,
+      purpose: 'login',
+      isVerified: false
+    }).sort({ createdAt: -1 });
+
+    if (!record) {
+      return res.status(400).json({ error: 'No active login session found for this email. Please log in again.' });
+    }
+
+    // Check expiration (5 minutes)
+    if (new Date() > new Date(record.expiresAt)) {
+      await OtpVerification.deleteOne({ _id: record._id });
+      return res.status(400).json({ error: 'OTP has expired (valid for 5 minutes). Please request a new OTP.' });
+    }
+
+    // Check attempts limit (5)
+    if (record.attempts >= 5) {
+      await OtpVerification.deleteOne({ _id: record._id });
+      return res.status(400).json({ error: 'Maximum incorrect attempts (5) exceeded. Please log in again to generate a new OTP.' });
+    }
+
+    // Verify hashed OTP
+    const expectedHash = hashOtp(cleanOtp, cleanEmail);
+    if (expectedHash !== record.hashedOtp) {
+      record.attempts += 1;
+      await record.save();
+      const remaining = 5 - record.attempts;
+      return res.status(400).json({
+        error: remaining > 0
+          ? `Invalid OTP code. You have ${remaining} attempt${remaining > 1 ? 's' : ''} remaining.`
+          : 'Invalid OTP code. Maximum attempts exceeded. Please log in again.',
+        remainingAttempts: remaining
+      });
+    }
+
+    // Mark as verified
+    record.isVerified = true;
+    await record.save();
+
+    // Fetch user and profile
+    const user = await User.findById(record.userId);
+    if (!user) {
+      return res.status(404).json({ error: 'User account not found.' });
+    }
+
+    const profile = await StudentProfile.findOne({ user: user._id });
+
+    // Clean up OTP record
+    await OtpVerification.deleteMany({ email: cleanEmail, purpose: 'login' });
+
+    // Issue authenticated session token
+    const token = `token_${user._id}_${Date.now()}`;
+
+    res.json({
+      success: true,
+      message: 'Login OTP verified successfully. Welcome back!',
+      token,
+      user: formatUserResponse(user, profile)
+    });
+  } catch (err) {
+    console.error('Error in login/verify-otp:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * 3. RESEND OTP (With 30-Second Cooldown & Invalidation of Previous OTPs)
+ */
+app.post('/api/auth/resend-otp', async (req, res) => {
+  try {
+    const { email, purpose } = req.body;
+    if (!email || !purpose || !['registration', 'login'].includes(purpose)) {
+      return res.status(400).json({ error: 'Valid email and purpose ("registration" or "login") are required.' });
+    }
+
+    const cleanEmail = email.toLowerCase().trim();
+
+    // Find the latest pending OTP record
+    const existingRecord = await OtpVerification.findOne({
+      email: cleanEmail,
+      purpose,
+      isVerified: false
+    }).sort({ createdAt: -1 });
+
+    if (!existingRecord) {
+      return res.status(400).json({ error: `No active pending ${purpose} request found. Please restart the ${purpose} process.` });
+    }
+
+    // 30-second cooldown check
+    const elapsed = Date.now() - new Date(existingRecord.createdAt).getTime();
+    if (elapsed < 30000) {
+      const wait = Math.ceil((30000 - elapsed) / 1000);
+      return res.status(429).json({
+        error: `Please wait ${wait} seconds before requesting a new OTP.`,
+        cooldownRemaining: wait
+      });
+    }
+
+    // Preserve registrationData if purpose is registration
+    const registrationData = existingRecord.registrationData;
+    const userId = existingRecord.userId;
+
+    // Invalidate previous OTPs
+    await OtpVerification.deleteMany({ email: cleanEmail, purpose });
+
+    // Generate new OTP
+    const otp = generate6DigitOtp();
+    const hashedOtp = hashOtp(otp, cleanEmail);
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+
+    await OtpVerification.create({
+      userId,
+      email: cleanEmail,
+      hashedOtp,
+      purpose,
+      registrationData,
+      expiresAt,
+      attempts: 0,
+      isVerified: false
+    });
+
+    // Dispatch email
+    await sendOtpEmail({ to: cleanEmail, otp, purpose });
+
+    res.json({
+      success: true,
+      message: 'A new 6-digit OTP code has been dispatched to your email address.',
+      email: cleanEmail,
+      cooldownSeconds: 30
+    });
+  } catch (err) {
+    console.error('Error in resend-otp:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * Guarded legacy endpoints: reject password-only login and registration
+ */
+app.post('/api/auth/login', (req, res) => {
+  return res.status(403).json({
+    error: 'Direct password-only login is disabled. OTP verification is mandatory. Please use /api/auth/login/request-otp.',
+    requiresOtp: true
+  });
+});
+
+app.post('/api/auth/register', (req, res) => {
+  return res.status(403).json({
+    error: 'Direct unverified registration is disabled. OTP verification is mandatory. Please use /api/auth/register/request-otp.',
+    requiresOtp: true
+  });
 });
 
 app.get('/api/auth/profile', async (req, res) => {
