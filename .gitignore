@@ -28,4 +28,8 @@ android/app/build
 # Local MongoDB data & environment
 server/data/
 server/.env
+.env
+*.env
+*.env.*
+
 
