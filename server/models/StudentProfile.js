@@ -10,12 +10,12 @@ const studentProfileSchema = new mongoose.Schema(
     },
     educationLevel: {
       type: String,
-      required: [true, 'Education level is required'],
+      default: 'Undergraduate',
       trim: true
     },
     college: {
       type: String,
-      required: [true, 'College / Institution name is required'],
+      default: 'University / College',
       trim: true
     },
     stream: {

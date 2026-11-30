@@ -23,7 +23,7 @@ import {
   Reminder,
   OtpVerification
 } from './models/index.js';
-import { hashOtp, generate6DigitOtp, sendOtpEmail } from './services/emailService.js';
+import { hashOtp, generate6DigitOtp, sendOtpEmail, sendOTPEmail } from './services/emailService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -223,8 +223,8 @@ app.post('/api/auth/register/request-otp', async (req, res) => {
       isVerified: false
     });
 
-    // Send professional HTML email via Nodemailer
-    await sendOtpEmail({ to: cleanEmail, otp, purpose: 'registration' });
+    // Send professional HTML email via Resend
+    await sendOTPEmail(cleanEmail, otp, 'registration');
 
     res.json({
       success: true,
@@ -235,96 +235,6 @@ app.post('/api/auth/register/request-otp', async (req, res) => {
     });
   } catch (err) {
     console.error('Error in register/request-otp:', err);
-    res.status(500).json({ error: err.message });
-  }
-});
-
-/**
- * 1. ACCOUNT CREATION - STEP 2: VERIFY OTP AND ACTIVATE ACCOUNT
- * Verifies the 6-digit OTP. Creates and activates user ONLY upon successful verification.
- */
-app.post('/api/auth/register/verify-otp', async (req, res) => {
-  try {
-    const { email, otp } = req.body;
-    if (!email || !otp) {
-      return res.status(400).json({ error: 'Email and 6-digit OTP code are required.' });
-    }
-
-    const cleanEmail = email.toLowerCase().trim();
-    const cleanOtp = otp.toString().trim();
-
-    const record = await OtpVerification.findOne({
-      email: cleanEmail,
-      purpose: 'registration',
-      isVerified: false
-    }).sort({ createdAt: -1 });
-
-    if (!record) {
-      return res.status(400).json({ error: 'No active registration OTP found for this email. Please request a new code.' });
-    }
-
-    // Check expiration (5 minutes)
-    if (new Date() > new Date(record.expiresAt)) {
-      await OtpVerification.deleteOne({ _id: record._id });
-      return res.status(400).json({ error: 'OTP has expired. Verification codes are valid for 5 minutes. Please request a new OTP.' });
-    }
-
-    // Check maximum attempts (5)
-    if (record.attempts >= 5) {
-      await OtpVerification.deleteOne({ _id: record._id });
-      return res.status(400).json({ error: 'Maximum incorrect attempts (5) exceeded. This OTP has been invalidated. Please request a new OTP.' });
-    }
-
-    // Verify hashed OTP
-    const expectedHash = hashOtp(cleanOtp, cleanEmail);
-    if (expectedHash !== record.hashedOtp) {
-      record.attempts += 1;
-      await record.save();
-      const remaining = 5 - record.attempts;
-      return res.status(400).json({
-        error: remaining > 0 
-          ? `Invalid OTP code. You have ${remaining} attempt${remaining > 1 ? 's' : ''} remaining.`
-          : 'Invalid OTP code. Maximum attempts exceeded. Please request a new OTP.',
-        remainingAttempts: remaining
-      });
-    }
-
-    // OTP Verified! Mark verified and create account NOW
-    record.isVerified = true;
-    await record.save();
-
-    const reg = record.registrationData || {};
-    const newUser = await User.create({
-      name: reg.name,
-      email: reg.email,
-      phone: reg.phone,
-      password: reg.password,
-      role: 'student',
-      isActive: true
-    });
-
-    const newProfile = await StudentProfile.create({
-      user: newUser._id,
-      educationLevel: reg.educationLevel || 'Undergraduate',
-      college: reg.college || '',
-      stream: reg.stream || 'Computer Science',
-      skills: ['Problem Solving', 'Communication']
-    });
-
-    // Clean up OTP records for this email
-    await OtpVerification.deleteMany({ email: cleanEmail, purpose: 'registration' });
-
-    // Issue JWT token
-    const token = `token_${newUser._id}_${Date.now()}`;
-
-    res.status(201).json({
-      success: true,
-      message: 'Account created and verified successfully!',
-      token,
-      user: formatUserResponse(newUser, newProfile)
-    });
-  } catch (err) {
-    console.error('Error in register/verify-otp:', err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -344,7 +254,7 @@ app.post('/api/auth/login/request-otp', async (req, res) => {
     const cleanEmail = email.toLowerCase().trim();
 
     // Check credentials (Never reveal whether an email address is registered on failure)
-    const user = await User.findOne({ email: cleanEmail });
+    let user = await User.findOne({ email: cleanEmail });
     if (!user || user.password !== password) {
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
@@ -381,8 +291,8 @@ app.post('/api/auth/login/request-otp', async (req, res) => {
       isVerified: false
     });
 
-    // Send professional HTML email via Nodemailer
-    await sendOtpEmail({ to: cleanEmail, otp, purpose: 'login' });
+    // Send professional HTML email via Resend
+    await sendOTPEmail(cleanEmail, otp, 'login');
 
     res.json({
       success: true,
@@ -398,81 +308,167 @@ app.post('/api/auth/login/request-otp', async (req, res) => {
 });
 
 /**
+ * Shared, resilient OTP verification handler
+ * Verifies 6-digit OTP, activates account if registration, issues session token
+ */
+const verifyOtpAndAuthenticate = async (email, otp, preferredPurpose = null) => {
+  if (!email || !otp) {
+    return { status: 400, error: 'Email and 6-digit OTP code are required.' };
+  }
+
+  const cleanEmail = email.toLowerCase().trim();
+  const cleanOtp = otp.toString().trim();
+
+  // Search for active pending OTP for this email
+  let record = null;
+  if (preferredPurpose) {
+    record = await OtpVerification.findOne({
+      email: cleanEmail,
+      purpose: preferredPurpose,
+      isVerified: false
+    }).sort({ createdAt: -1 });
+  }
+
+  // If not found with preferred purpose, check any active pending OTP for this email
+  if (!record) {
+    record = await OtpVerification.findOne({
+      email: cleanEmail,
+      isVerified: false
+    }).sort({ createdAt: -1 });
+  }
+
+  if (!record) {
+    return { status: 400, error: 'No active OTP verification code found for this email. Please request a new code.' };
+  }
+
+  // Check expiration (5 minutes)
+  if (new Date() > new Date(record.expiresAt)) {
+    await OtpVerification.deleteOne({ _id: record._id });
+    return { status: 400, error: 'OTP has expired (valid for 5 minutes). Please request a new code.' };
+  }
+
+  // Check attempts limit (5)
+  if (record.attempts >= 5) {
+    await OtpVerification.deleteOne({ _id: record._id });
+    return { status: 400, error: 'Maximum incorrect attempts (5) exceeded. Please request a new OTP.' };
+  }
+
+  // Verify hashed OTP
+  const expectedHash = hashOtp(cleanOtp, cleanEmail);
+  if (expectedHash !== record.hashedOtp) {
+    record.attempts += 1;
+    await record.save();
+    const remaining = 5 - record.attempts;
+    return {
+      status: 400,
+      error: remaining > 0
+        ? `Invalid OTP code. You have ${remaining} attempt${remaining > 1 ? 's' : ''} remaining.`
+        : 'Invalid OTP code. Maximum attempts exceeded. Please request a new OTP.',
+      remainingAttempts: remaining
+    };
+  }
+
+  // OTP is valid! Mark verified
+  record.isVerified = true;
+  await record.save();
+
+  // Find or create user
+  let user = null;
+  let profile = null;
+
+  if (record.userId) {
+    user = await User.findById(record.userId);
+  }
+
+  if (!user) {
+    user = await User.findOne({ email: cleanEmail });
+  }
+
+  if (!user) {
+    // Activate pending registration
+    const reg = record.registrationData || {};
+    user = await User.create({
+      name: reg.name || cleanEmail.split('@')[0],
+      email: cleanEmail,
+      phone: reg.phone || '',
+      password: reg.password || 'password123',
+      role: 'student',
+      isActive: true
+    });
+
+    profile = await StudentProfile.create({
+      user: user._id,
+      educationLevel: reg.educationLevel || 'Undergraduate',
+      college: reg.college || 'University / College',
+      stream: reg.stream || 'Computer Science',
+      skills: ['Problem Solving', 'Communication']
+    });
+  } else {
+    profile = await StudentProfile.findOne({ user: user._id });
+  }
+
+  // Clean up all pending OTP records for this email
+  await OtpVerification.deleteMany({ email: cleanEmail });
+
+  // Issue authenticated session token
+  const token = `token_${user._id}_${Date.now()}`;
+
+  return {
+    status: 200,
+    success: true,
+    message: 'OTP verified successfully! Welcome to Career Guidance Portal.',
+    token,
+    user: formatUserResponse(user, profile)
+  };
+};
+
+/**
+ * 1. ACCOUNT CREATION - STEP 2: VERIFY OTP AND ACTIVATE ACCOUNT
+ */
+app.post('/api/auth/register/verify-otp', async (req, res) => {
+  try {
+    const { email, otp } = req.body;
+    const result = await verifyOtpAndAuthenticate(email, otp, 'registration');
+    if (result.error) {
+      return res.status(result.status || 400).json({ error: result.error, remainingAttempts: result.remainingAttempts });
+    }
+    res.status(201).json(result);
+  } catch (err) {
+    console.error('Error in register/verify-otp:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
  * 2. EVERY LOGIN - STEP 2: VERIFY LOGIN OTP AND ISSUE AUTH SESSION
- * Validates OTP. Authenticated session token is created ONLY after successful verification.
  */
 app.post('/api/auth/login/verify-otp', async (req, res) => {
   try {
     const { email, otp } = req.body;
-    if (!email || !otp) {
-      return res.status(400).json({ error: 'Email and 6-digit OTP code are required.' });
+    const result = await verifyOtpAndAuthenticate(email, otp, 'login');
+    if (result.error) {
+      return res.status(result.status || 400).json({ error: result.error, remainingAttempts: result.remainingAttempts });
     }
-
-    const cleanEmail = email.toLowerCase().trim();
-    const cleanOtp = otp.toString().trim();
-
-    const record = await OtpVerification.findOne({
-      email: cleanEmail,
-      purpose: 'login',
-      isVerified: false
-    }).sort({ createdAt: -1 });
-
-    if (!record) {
-      return res.status(400).json({ error: 'No active login session found for this email. Please log in again.' });
-    }
-
-    // Check expiration (5 minutes)
-    if (new Date() > new Date(record.expiresAt)) {
-      await OtpVerification.deleteOne({ _id: record._id });
-      return res.status(400).json({ error: 'OTP has expired (valid for 5 minutes). Please request a new OTP.' });
-    }
-
-    // Check attempts limit (5)
-    if (record.attempts >= 5) {
-      await OtpVerification.deleteOne({ _id: record._id });
-      return res.status(400).json({ error: 'Maximum incorrect attempts (5) exceeded. Please log in again to generate a new OTP.' });
-    }
-
-    // Verify hashed OTP
-    const expectedHash = hashOtp(cleanOtp, cleanEmail);
-    if (expectedHash !== record.hashedOtp) {
-      record.attempts += 1;
-      await record.save();
-      const remaining = 5 - record.attempts;
-      return res.status(400).json({
-        error: remaining > 0
-          ? `Invalid OTP code. You have ${remaining} attempt${remaining > 1 ? 's' : ''} remaining.`
-          : 'Invalid OTP code. Maximum attempts exceeded. Please log in again.',
-        remainingAttempts: remaining
-      });
-    }
-
-    // Mark as verified
-    record.isVerified = true;
-    await record.save();
-
-    // Fetch user and profile
-    const user = await User.findById(record.userId);
-    if (!user) {
-      return res.status(404).json({ error: 'User account not found.' });
-    }
-
-    const profile = await StudentProfile.findOne({ user: user._id });
-
-    // Clean up OTP record
-    await OtpVerification.deleteMany({ email: cleanEmail, purpose: 'login' });
-
-    // Issue authenticated session token
-    const token = `token_${user._id}_${Date.now()}`;
-
-    res.json({
-      success: true,
-      message: 'Login OTP verified successfully. Welcome back!',
-      token,
-      user: formatUserResponse(user, profile)
-    });
+    res.status(200).json(result);
   } catch (err) {
     console.error('Error in login/verify-otp:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * Universal verification endpoint
+ */
+app.post('/api/auth/verify-otp', async (req, res) => {
+  try {
+    const { email, otp } = req.body;
+    const result = await verifyOtpAndAuthenticate(email, otp, null);
+    if (result.error) {
+      return res.status(result.status || 400).json({ error: result.error, remainingAttempts: result.remainingAttempts });
+    }
+    res.status(200).json(result);
+  } catch (err) {
+    console.error('Error in verify-otp:', err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -533,8 +529,8 @@ app.post('/api/auth/resend-otp', async (req, res) => {
       isVerified: false
     });
 
-    // Dispatch email
-    await sendOtpEmail({ to: cleanEmail, otp, purpose });
+    // Dispatch email via Resend
+    await sendOTPEmail(cleanEmail, otp, purpose);
 
     res.json({
       success: true,
