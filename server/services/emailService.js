@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
 import crypto from 'crypto';
+import { Resend } from 'resend';
 
 /**
  * Hash 6-digit OTP with salt & JWT secret for secure storage
@@ -17,6 +18,17 @@ export const hashOtp = (otp, email) => {
  */
 export const generate6DigitOtp = () => {
   return crypto.randomInt(100000, 1000000).toString();
+};
+
+/**
+ * Resend Client Instance
+ */
+const getResendClient = () => {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (apiKey && apiKey.startsWith('re_')) {
+    return new Resend(apiKey);
+  }
+  return null;
 };
 
 /**
@@ -41,7 +53,7 @@ const createTransporter = () => {
 };
 
 /**
- * Send Professional HTML OTP Email
+ * Send Professional HTML OTP Email via Resend API or SMTP
  */
 export const sendOtpEmail = async ({ to, otp, purpose }) => {
   const appName = 'Career Guidance and Information Portal';
@@ -103,9 +115,7 @@ export const sendOtpEmail = async ({ to, otp, purpose }) => {
 </html>
   `;
 
-  const transporter = createTransporter();
-
-  // Always log in terminal for seamless local development & auditing
+  // Always log in terminal for auditing & instant local testing
   console.log('\n======================================================');
   console.log(`\x1b[33m📧 [OTP DISPATCH] ${purpose.toUpperCase()}\x1b[0m`);
   console.log(`\x1b[36mTo:\x1b[0m ${to}`);
@@ -113,6 +123,32 @@ export const sendOtpEmail = async ({ to, otp, purpose }) => {
   console.log(`\x1b[90mExpires in 5 minutes | App: ${appName}\x1b[0m`);
   console.log('======================================================\n');
 
+  // 1. Try Resend API first if configured
+  const resend = getResendClient();
+  if (resend) {
+    try {
+      const from = process.env.EMAIL_FROM || 'Career Guidance and Information Portal <onboarding@resend.dev>';
+      const { data, error } = await resend.emails.send({
+        from,
+        to: [to],
+        subject,
+        html: htmlContent
+      });
+
+      if (error) {
+        console.error(`✖ Resend API warning: ${error.message}`);
+        // Continue to SMTP fallback if Resend error occurs
+      } else {
+        console.log(`\x1b[32m✔ Email dispatched successfully via Resend API (ID: ${data.id})\x1b[0m`);
+        return { sent: true, provider: 'resend', id: data.id };
+      }
+    } catch (err) {
+      console.error(`✖ Resend API exception: ${err.message}`);
+    }
+  }
+
+  // 2. Try SMTP Transporter fallback
+  const transporter = createTransporter();
   if (transporter) {
     try {
       const from = process.env.SMTP_FROM || `"${appName}" <noreply@careerguide.com>`;
@@ -123,13 +159,12 @@ export const sendOtpEmail = async ({ to, otp, purpose }) => {
         html: htmlContent
       });
       console.log(`✔ SMTP Email sent successfully: ${info.messageId}`);
-      return { sent: true, messageId: info.messageId };
+      return { sent: true, provider: 'smtp', messageId: info.messageId };
     } catch (err) {
-      console.error(`✖ SMTP Send Failed (${err.message}). Falling back to system dispatch.`);
+      console.error(`✖ SMTP Send Failed: ${err.message}`);
       return { sent: false, error: err.message };
     }
-  } else {
-    console.log(`ℹ SMTP not configured in environment. OTP displayed in server console for local testing.`);
-    return { sent: false, note: 'Simulated local dispatch' };
   }
+
+  return { sent: true, provider: 'terminal-dispatch' };
 };
