@@ -301,7 +301,7 @@ app.get('/api/health', async (req, res) => {
 // 2. MANDATORY OTP-BASED AUTHENTICATION & STUDENT PROFILES
 // -----------------------------------------------------------------------------
 
-app.post('/api/auth/register/request-otp', authRateLimit, async (req, res) => {
+const handleOtpRegistrationRequest = async (req, res, { role = 'student', extraData = {} } = {}) => {
   try {
     const { name, email, phone, password, educationLevel, college, stream } = req.body;
 
@@ -362,9 +362,11 @@ app.post('/api/auth/register/request-otp', authRateLimit, async (req, res) => {
         email: cleanEmail,
         phone: String(phone).trim().slice(0, 30),
         password: passwordHash,
-        educationLevel: educationLevel || 'Undergraduate',
-        college: college || 'University / College',
-        stream: stream || 'Computer Science'
+        role: role === 'admin' ? 'admin' : 'student',
+        educationLevel: educationLevel || (role === 'admin' ? 'Professional' : 'Undergraduate'),
+        college: college || extraData.organization || 'University / College',
+        stream: stream || extraData.designation || 'Computer Science',
+        ...extraData
       },
       attempts: 0,
       isVerified: false,
@@ -383,9 +385,29 @@ app.post('/api/auth/register/request-otp', authRateLimit, async (req, res) => {
       cooldownSeconds: 30
     });
   } catch (err) {
-    console.error('Error in register/request-otp:', err);
+    console.error('Error in registration/request-otp:', err);
     res.status(500).json({ error: 'Unable to process registration request.' });
   }
+};
+
+app.post('/api/auth/register/request-otp', authRateLimit, async (req, res) => {
+  await handleOtpRegistrationRequest(req, res, { role: 'student' });
+});
+
+app.post('/api/auth/admin/register/request-otp', authRateLimit, async (req, res) => {
+  const { designation, organization } = req.body;
+
+  if (!designation || !organization) {
+    return res.status(400).json({ error: 'Professional designation and organization/institution are required.' });
+  }
+
+  await handleOtpRegistrationRequest(req, res, {
+    role: 'admin',
+    extraData: {
+      designation: String(designation).trim().slice(0, 100),
+      organization: String(organization).trim().slice(0, 120)
+    }
+  });
 });
 
 app.post('/api/auth/login/request-otp', authRateLimit, async (req, res) => {
@@ -528,24 +550,42 @@ const verifyOtpAndAuthenticate = async (email, otp, preferredPurpose = null) => 
   if (!user) {
     const reg = record.registrationData || {};
     const hashedPw = reg.password?.startsWith('$2') ? reg.password : bcrypt.hashSync(reg.password || 'password123', 10);
+    const assignedRole = reg.role === 'admin' ? 'admin' : 'student';
     user = {
       id: `usr_${Date.now()}`,
       name: reg.name || cleanEmail.split('@')[0],
       email: cleanEmail,
       phone: reg.phone || '',
       password: hashedPw,
-      role: 'student',
+      role: assignedRole,
       isActive: true,
-      educationLevel: reg.educationLevel || 'Undergraduate',
+      designation: reg.designation || null,
+      organization: reg.organization || null,
+      educationLevel: reg.educationLevel || (assignedRole === 'admin' ? 'Professional' : 'Undergraduate'),
       college: reg.college || 'University / College',
       stream: reg.stream || 'Computer Science',
-      bio: 'Dedicated learner preparing for career excellence.',
+      bio: assignedRole === 'admin'
+        ? `${reg.designation || 'Career Professional'} at ${reg.organization || 'Career Guidance Portal'}.`
+        : 'Dedicated learner preparing for career excellence.',
       targetCareer: 'AI/ML Engineer',
-      skills: ['Problem Solving', 'Communication'],
+      skills: assignedRole === 'admin' ? ['Career Counseling', 'Opportunity Verification'] : ['Problem Solving', 'Communication'],
       joinDate: new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
       avatar: null
     };
     db.users.push(user);
+    if (assignedRole === 'admin') {
+      logAdminActivity(db, cleanEmail, 'CREATE', 'admin_account', user.id, `Registered professional administrator: ${user.name} (${reg.designation || 'Admin'})`);
+      try {
+        await supabaseServer.from('admin_users').upsert({
+          email: cleanEmail,
+          full_name: user.name,
+          role: 'admin',
+          is_active: true
+        }, { onConflict: 'email' });
+      } catch {
+        // Supabase admin_users table will sync once website-admin-migration.sql & SUPABASE_SECRET_KEY are active
+      }
+    }
   }
 
   // Clean up OTP records for this email (single-use enforcement)

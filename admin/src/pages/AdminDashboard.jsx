@@ -5,7 +5,7 @@ import {
   Bell, Users, ClipboardList, Download, Mail, Settings, LogOut, Plus, Pencil,
   Trash2, Eye, EyeOff, UploadCloud, RefreshCw, ExternalLink, Search, X, Check
 } from 'lucide-react';
-import { portalService } from '../services/portalService';
+import { portalService, DEFAULT_WEBSITE_CONTENT } from '../services/portalService';
 
 const SIDEBAR_ITEMS = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -46,9 +46,9 @@ export const AdminDashboard = ({
   const [studentFilter, setStudentFilter] = useState('All');
 
   // Website CMS editable state
-  const [cmsDraft, setCmsDraft] = useState(catalog.websiteContent);
+  const [cmsDraft, setCmsDraft] = useState(catalog.websiteContent || DEFAULT_WEBSITE_CONTENT);
   useEffect(() => {
-    setCmsDraft(catalog.websiteContent);
+    setCmsDraft(catalog.websiteContent || DEFAULT_WEBSITE_CONTENT);
   }, [catalog.websiteContent]);
 
   // App Download Management state
@@ -773,6 +773,7 @@ export const AdminDashboard = ({
               <div style={{ marginTop: '6px' }}><strong>Storage Bucket:</strong> <code>apks</code> (Public Read, Admin Write)</div>
               <div style={{ marginTop: '6px' }}><strong>Realtime Synchronization:</strong> Enabled across Public Website, Admin Dashboard &amp; Android App</div>
               <div style={{ marginTop: '6px' }}><strong>Admin Authentication:</strong> Role-based access + Mandatory 6-digit Email OTP</div>
+              <div style={{ marginTop: '6px' }}><strong>Professional Onboarding:</strong> Verified counselors/officers can register at <code>#admin-register</code> with mandatory 6-digit Email OTP verification.</div>
             </div>
             <div style={{ display: 'flex', gap: '10px' }}>
               <button type="button" className="btn btn-primary" onClick={onOpenWebsite}>

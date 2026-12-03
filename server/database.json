@@ -770,7 +770,7 @@
       "badge": "Urgent",
       "badgeType": "warning",
       "timestamp": "15 mins ago",
-      "read": false,
+      "read": true,
       "actionType": "scholarship",
       "targetId": "aicte-pragati"
     },
@@ -919,6 +919,24 @@
   ],
   "contactMessages": [],
   "adminActivityLogs": [
+    {
+      "id": "log_1796313469731_y3tx",
+      "admin_email": "pro.nokey@example.com",
+      "action": "CREATE",
+      "entity_type": "admin_account",
+      "entity_id": "usr_1796313469709",
+      "details": "Registered professional administrator: Dr Test (Career Counselor)",
+      "created_at": "2026-12-03T15:57:49.731Z"
+    },
+    {
+      "id": "log_1796312530122_ozg7",
+      "admin_email": "pro.test@example.com",
+      "action": "CREATE",
+      "entity_type": "admin_account",
+      "entity_id": "usr_1796312530108",
+      "details": "Registered professional administrator: Dr Test (Career Counselor)",
+      "created_at": "2026-12-03T15:42:10.122Z"
+    },
     {
       "id": "log_1796307867664_7zft",
       "admin_email": "admin@careerguide.com",

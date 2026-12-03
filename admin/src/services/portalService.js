@@ -195,11 +195,33 @@ export const portalService = {
     return res;
   },
 
-  async resendAdminOtp(email) {
+  async resendAdminOtp(email, purpose = 'login') {
     return apiRequest('/api/auth/resend-otp', {
       method: 'POST',
-      body: JSON.stringify({ email, purpose: 'login' })
+      body: JSON.stringify({ email, purpose })
     });
+  },
+
+  async requestProfessionalAdminOtp(payload) {
+    return apiRequest('/api/auth/admin/register/request-otp', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  },
+
+  async verifyProfessionalAdminOtp(email, otp) {
+    const res = await apiRequest('/api/auth/register/verify-otp', {
+      method: 'POST',
+      body: JSON.stringify({ email, otp })
+    });
+    if (res.user?.role !== 'admin') {
+      throw new Error('Administrator account activation failed.');
+    }
+    if (res.token) {
+      localStorage.setItem('cg_admin_token', res.token);
+      localStorage.setItem('cg_admin_user', JSON.stringify(res.user));
+    }
+    return res;
   },
 
   async signOutAdmin() {

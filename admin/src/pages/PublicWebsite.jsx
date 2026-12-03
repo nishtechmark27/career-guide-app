@@ -2,10 +2,10 @@ import React, { useState, useMemo } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   Compass, Briefcase, GraduationCap, Award, BookOpen, Bell, Sparkles, Brain,
-  Download, Smartphone, CheckCircle2, ArrowRight, ExternalLink, Search, Mail,
-  Phone, MapPin, ShieldCheck, FileText, X, Menu, Send, Check
+  Download, Smartphone, CheckCircle2, ArrowRight, ExternalLink, Search,
+  ShieldCheck, FileText, X, Menu, Check, UserPlus, RefreshCw, Lock
 } from 'lucide-react';
-import { portalService } from '../services/portalService';
+import { DEFAULT_WEBSITE_CONTENT } from '../services/portalService';
 
 const FEATURE_ICON_MAP = {
   career: Compass,
@@ -25,34 +25,19 @@ export const PublicWebsite = ({
   onOpenAdmin
 }) => {
   const {
-    websiteContent: cms,
+    websiteContent,
     jobs = [],
     internships = [],
     scholarships = [],
     courses = [],
     currentAppVersion
-  } = catalog;
+  } = catalog || {};
+  const cms = websiteContent ? { ...DEFAULT_WEBSITE_CONTENT, ...websiteContent } : DEFAULT_WEBSITE_CONTENT;
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [viewAllType, setViewAllType] = useState(null); // 'jobs' | 'internships' | 'scholarships' | 'courses'
   const [modalSearch, setModalSearch] = useState('');
   const [legalModal, setLegalModal] = useState(null); // 'privacy' | 'terms'
-
-  // Contact form state
-  const [contactForm, setContactForm] = useState({ name: '', email: '', subject: '', message: '' });
-  const [contactStatus, setContactStatus] = useState({ sending: false, success: '', error: '' });
-
-  const handleContactSubmit = async (e) => {
-    e.preventDefault();
-    setContactStatus({ sending: true, success: '', error: '' });
-    try {
-      await portalService.submitContactMessage(contactForm);
-      setContactStatus({ sending: false, success: 'Thank you! Your message has been sent to the Career Guidance team.', error: '' });
-      setContactForm({ name: '', email: '', subject: '', message: '' });
-    } catch (err) {
-      setContactStatus({ sending: false, success: '', error: err.message || 'Failed to send message.' });
-    }
-  };
 
   const viewAllItems = useMemo(() => {
     if (!viewAllType) return [];
@@ -94,24 +79,19 @@ export const PublicWebsite = ({
             <a href="#about" className="nav-link-item">About Us</a>
             <a href="#opportunities" className="nav-link-item">Opportunities</a>
             <a href="#features" className="nav-link-item">Features</a>
+            <a href="#administration" className="nav-link-item">For Admins</a>
             <a href="#download" className="nav-link-item">Download App</a>
-            <a href="#contact" className="nav-link-item">Contact</a>
           </nav>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             {isAdminLoggedIn ? (
               <button className="btn btn-primary" onClick={onOpenAdmin}>
-                Admin Dashboard
+                <ShieldCheck size={16} /> Admin Dashboard
               </button>
             ) : (
-              <>
-                <button className="btn btn-outline" onClick={onNavigateLogin}>
-                  Login
-                </button>
-                <a href="#how-it-works" className="btn btn-primary">
-                  Get Started
-                </a>
-              </>
+              <button className="btn btn-primary" onClick={() => onNavigateLogin('login')}>
+                <ShieldCheck size={16} /> Admin Login
+              </button>
             )}
             <button
               type="button"
@@ -140,8 +120,18 @@ export const PublicWebsite = ({
             <a href="#about" onClick={() => setMobileMenuOpen(false)}>About Us</a>
             <a href="#opportunities" onClick={() => setMobileMenuOpen(false)}>Opportunities</a>
             <a href="#features" onClick={() => setMobileMenuOpen(false)}>Features</a>
+            <a href="#administration" onClick={() => setMobileMenuOpen(false)}>For Admins</a>
             <a href="#download" onClick={() => setMobileMenuOpen(false)}>Download App</a>
-            <a href="#contact" onClick={() => setMobileMenuOpen(false)}>Contact</a>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                isAdminLoggedIn ? onOpenAdmin() : onNavigateLogin('login');
+              }}
+              style={{ textAlign: 'left', background: 'none', border: 'none', color: '#2563eb', fontWeight: 700, padding: 0, cursor: 'pointer', fontSize: '15px' }}
+            >
+              {isAdminLoggedIn ? 'Admin Dashboard' : 'Admin Login'}
+            </button>
           </div>
         )}
       </header>
@@ -431,6 +421,221 @@ export const PublicWebsite = ({
         </div>
       </section>
 
+      {/* Platform Administration & Professional Onboarding Explanation */}
+      <section id="administration" className="section-block" style={{ background: '#ffffff' }}>
+        <div className="container">
+          <div style={{
+            borderRadius: '28px',
+            padding: '44px 36px',
+            background: 'linear-gradient(135deg, #f8fbff 0%, #eff6ff 55%, #f5f3ff 100%)',
+            border: '1px solid #dbeafe'
+          }}>
+            <div style={{ textAlign: 'center', maxWidth: '800px', margin: '0 auto 36px' }}>
+              <span className="pill-tag pill-purple">
+                <ShieldCheck size={14} /> Platform Administration &amp; Governance
+              </span>
+              <h2 className="section-title" style={{ marginTop: '14px', marginBottom: '14px', fontSize: 'clamp(28px, 3.6vw, 40px)' }}>
+                How Administrators &amp; Career Professionals Power This Portal
+              </h2>
+              <p style={{ fontSize: '16.5px', color: '#475569', lineHeight: 1.75 }}>
+                Verified institutional counselors, placement officers, and platform administrators manage the entire Career Guidance ecosystem through our OTP-secured Admin Dashboard — reviewing opportunities, controlling live visibility across this website and the mobile application, managing student accounts, publishing verified Android releases, and keeping every link authentic.
+              </p>
+            </div>
+
+            <div className="grid-4" style={{ gap: '18px' }}>
+              {[
+                {
+                  icon: ShieldCheck,
+                  color: '#2563eb',
+                  bg: '#dbeafe',
+                  title: 'Verified Opportunity Curation',
+                  desc: 'Administrators inspect and publish Jobs, Internships, Scholarships, and Courses with checked official https:// application URLs.'
+                },
+                {
+                  icon: RefreshCw,
+                  color: '#0284c7',
+                  bg: '#e0f2fe',
+                  title: 'Live Website & App Sync',
+                  desc: 'Publish, edit, or unpublish listings once in the Admin Dashboard and changes reflect immediately on both this website and the mobile app.'
+                },
+                {
+                  icon: Bell,
+                  color: '#7c3aed',
+                  bg: '#ede9fe',
+                  title: 'Alerts & APK Releases',
+                  desc: 'Broadcast deadline notifications to students, manage student accounts, and push updated Android APK downloads with live QR codes.'
+                },
+                {
+                  icon: Lock,
+                  color: '#059669',
+                  bg: '#d1fae5',
+                  title: 'OTP-Secured Audit Trail',
+                  desc: 'Professional admins register with verified role details plus mandatory 6-digit Email OTP, with every action logged for transparency.'
+                }
+              ].map((pillar) => {
+                const Icon = pillar.icon;
+                return (
+                  <div key={pillar.title} className="light-card" style={{ padding: '22px', background: '#ffffff' }}>
+                    <div style={{
+                      width: '44px',
+                      height: '44px',
+                      borderRadius: '13px',
+                      background: pillar.bg,
+                      color: pillar.color,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      marginBottom: '12px'
+                    }}>
+                      <Icon size={20} />
+                    </div>
+                    <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '6px' }}>{pillar.title}</h3>
+                    <p style={{ fontSize: '13.5px', color: '#475569', lineHeight: 1.6 }}>{pillar.desc}</p>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Detailed Breakdown: What Admins Can Access & Work On */}
+            <div style={{
+              marginTop: '24px',
+              background: '#ffffff',
+              borderRadius: '20px',
+              padding: '26px',
+              border: '1px solid #dbeafe'
+            }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '18px' }}>
+                <div>
+                  <h3 style={{ fontSize: '18px', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>
+                    What an Administrator Can Access &amp; Work On
+                  </h3>
+                  <p style={{ fontSize: '13.5px', color: '#64748b' }}>
+                    Once verified via Professional Onboarding and 6-digit Email OTP, administrators unlock full operational control over these modules:
+                  </p>
+                </div>
+                <span className="pill-tag" style={{ fontSize: '12px' }}>Role-Based Access • Live Sync</span>
+              </div>
+
+              <div className="grid-3" style={{ gap: '14px', marginBottom: '20px' }}>
+                {[
+                  {
+                    title: '1. Public Website CMS',
+                    desc: 'Edit hero headlines, announcement banners, about/mission/vision text, student benefits, and portal metadata without touching code.'
+                  },
+                  {
+                    title: '2. Opportunities & Career Catalog',
+                    desc: 'Create, edit, publish/unpublish, and remove Jobs, Internships, Scholarships, Courses, and Career Roadmaps with verified official links.'
+                  },
+                  {
+                    title: '3. Student Account Management',
+                    desc: 'View registered learners, filter by stream or activity status, and suspend or reactivate accounts when moderation is needed.'
+                  },
+                  {
+                    title: '4. Application & Analytics Oversight',
+                    desc: 'Monitor total counts across opportunities, student application activity, and real-time database sync health from the Overview Dashboard.'
+                  },
+                  {
+                    title: '5. Notifications & APK Releases',
+                    desc: 'Send important announcements to students, upload new Android APK builds or release links, pause/enable downloads, and refresh QR codes.'
+                  },
+                  {
+                    title: '6. Audit Logs & Portal Security',
+                    desc: 'Inspect timestamped administrator activity logs tracking every publish, edit, status change, and deletion across the ecosystem.'
+                  }
+                ].map((cap) => (
+                  <div key={cap.title} style={{
+                    padding: '16px',
+                    borderRadius: '14px',
+                    background: '#f8fbff',
+                    border: '1px solid #e2e8f0'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14.5px', fontWeight: 700, color: '#1e3a8a', marginBottom: '6px' }}>
+                      <CheckCircle2 size={16} color="#2563eb" />
+                      <span>{cap.title}</span>
+                    </div>
+                    <p style={{ fontSize: '13px', color: '#475569', lineHeight: 1.55 }}>{cap.desc}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '14px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#475569', marginRight: '4px' }}>Accessible Dashboard Workspaces:</span>
+                {[
+                  'Dashboard Analytics',
+                  'Website CMS',
+                  'Jobs',
+                  'Internships',
+                  'Scholarships',
+                  'Courses',
+                  'Careers',
+                  'Notifications',
+                  'Student Accounts',
+                  'Applications',
+                  'APK Downloads',
+                  'Settings & Audit Logs'
+                ].map((mod) => (
+                  <span key={mod} style={{
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    padding: '4px 10px',
+                    borderRadius: '999px',
+                    background: '#eff6ff',
+                    color: '#2563eb',
+                    border: '1px solid #dbeafe'
+                  }}>
+                    {mod}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {/* Bottom Call-to-Action after Reading the Full Admin Explanation */}
+            <div style={{
+              marginTop: '24px',
+              padding: '28px 30px',
+              borderRadius: '20px',
+              background: '#ffffff',
+              border: '1px solid #bfdbfe',
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '20px',
+              boxShadow: '0 8px 24px rgba(37, 99, 235, 0.08)'
+            }}>
+              <div style={{ maxWidth: '540px' }}>
+                <h3 style={{ fontSize: '20px', fontWeight: 800, color: '#0f172a', marginBottom: '6px' }}>
+                  Ready to Access the Admin Workspace?
+                </h3>
+                <p style={{ fontSize: '14px', color: '#475569', lineHeight: 1.6 }}>
+                  Sign in with your administrator email and 6-digit OTP, or create a new professional admin account with email verification.
+                </p>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ padding: '14px 26px', fontSize: '15px' }}
+                  onClick={() => (isAdminLoggedIn ? onOpenAdmin() : onNavigateLogin('login'))}
+                >
+                  <ShieldCheck size={18} /> {isAdminLoggedIn ? 'Open Admin Dashboard' : 'Go to Admin Login'} <ArrowRight size={17} />
+                </button>
+                {!isAdminLoggedIn && (
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    style={{ padding: '14px 22px', fontSize: '14.5px' }}
+                    onClick={() => onNavigateLogin('register')}
+                  >
+                    <UserPlus size={17} /> Create Professional Admin Account
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* G. Download Application Section */}
       <section id="download" className="section-block">
         <div className="container">
@@ -534,115 +739,6 @@ export const PublicWebsite = ({
         </div>
       </section>
 
-      {/* Contact Section */}
-      <section id="contact" className="section-block section-soft-bg">
-        <div className="container">
-          <div className="grid-2" style={{ alignItems: 'start' }}>
-            <div>
-              <span className="pill-tag">Get In Touch</span>
-              <h2 className="section-title">Contact Support &amp; Inquiries</h2>
-              <p style={{ color: '#475569', fontSize: '15px', marginBottom: '24px' }}>
-                Have a question about an opportunity, scholarship verification, or institutional partnership? Reach out directly.
-              </p>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                <div className="light-card" style={{ padding: '16px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-                  <div style={{ width: '40px', height: '40px', borderRadius: '12px', background: '#eff6ff', color: '#2563eb', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <Mail size={18} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Email</div>
-                    <div style={{ fontSize: '14px', fontWeight: 600 }}>{cms.contact_email}</div>
-                  </div>
-                </div>
-
-                <div className="light-card" style={{ padding: '16px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-                  <div style={{ width: '40px', height: '40px', borderRadius: '12px', background: '#f5f3ff', color: '#7c3aed', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <Phone size={18} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Helpline</div>
-                    <div style={{ fontSize: '14px', fontWeight: 600 }}>{cms.contact_phone}</div>
-                  </div>
-                </div>
-
-                <div className="light-card" style={{ padding: '16px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-                  <div style={{ width: '40px', height: '40px', borderRadius: '12px', background: '#ecfeff', color: '#0284c7', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <MapPin size={18} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Campus Office</div>
-                    <div style={{ fontSize: '14px', fontWeight: 600 }}>{cms.contact_address}</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <form className="light-card" onSubmit={handleContactSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <h3 style={{ fontSize: '19px', fontWeight: 700 }}>Send Us a Message</h3>
-
-              {contactStatus.success && (
-                <div style={{ padding: '10px 14px', borderRadius: '10px', background: '#ecfdf5', color: '#065f46', fontSize: '13.5px', border: '1px solid #a7f3d0' }}>
-                  ✓ {contactStatus.success}
-                </div>
-              )}
-              {contactStatus.error && (
-                <div style={{ padding: '10px 14px', borderRadius: '10px', background: '#fef2f2', color: '#b91c1c', fontSize: '13.5px', border: '1px solid #fecaca' }}>
-                  {contactStatus.error}
-                </div>
-              )}
-
-              <div>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '5px' }}>Full Name</label>
-                <input
-                  type="text"
-                  required
-                  className="input-field"
-                  placeholder="Enter your name"
-                  value={contactForm.name}
-                  onChange={(e) => setContactForm({ ...contactForm, name: e.target.value })}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '5px' }}>Email Address</label>
-                <input
-                  type="email"
-                  required
-                  className="input-field"
-                  placeholder="you@example.com"
-                  value={contactForm.email}
-                  onChange={(e) => setContactForm({ ...contactForm, email: e.target.value })}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '5px' }}>Subject</label>
-                <input
-                  type="text"
-                  className="input-field"
-                  placeholder="Scholarship inquiry, feedback..."
-                  value={contactForm.subject}
-                  onChange={(e) => setContactForm({ ...contactForm, subject: e.target.value })}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '5px' }}>Message</label>
-                <textarea
-                  rows={4}
-                  required
-                  className="input-field"
-                  placeholder="How can we help you?"
-                  value={contactForm.message}
-                  onChange={(e) => setContactForm({ ...contactForm, message: e.target.value })}
-                />
-              </div>
-              <button type="submit" className="btn btn-primary" disabled={contactStatus.sending}>
-                <Send size={16} /> {contactStatus.sending ? 'Sending...' : 'Submit Message'}
-              </button>
-            </form>
-          </div>
-        </div>
-      </section>
-
       {/* H. Light Footer */}
       <footer style={{ background: '#f8fbff', borderTop: '1px solid #e2e8f0', padding: '56px 0 32px' }}>
         <div className="container">
@@ -677,8 +773,11 @@ export const PublicWebsite = ({
                 <button type="button" onClick={() => setLegalModal('terms')} style={{ background: 'none', border: 'none', color: '#475569', cursor: 'pointer', fontSize: '13.5px' }}>
                   Terms and Conditions
                 </button>
-                <button type="button" onClick={onNavigateLogin} style={{ background: 'none', border: 'none', color: '#2563eb', cursor: 'pointer', fontSize: '13.5px', fontWeight: 600 }}>
+                <button type="button" onClick={() => onNavigateLogin('login')} style={{ background: 'none', border: 'none', color: '#2563eb', cursor: 'pointer', fontSize: '13.5px', fontWeight: 600 }}>
                   Administrator Login
+                </button>
+                <button type="button" onClick={() => onNavigateLogin('register')} style={{ background: 'none', border: 'none', color: '#7c3aed', cursor: 'pointer', fontSize: '13.5px', fontWeight: 600 }}>
+                  Create Professional Admin Account
                 </button>
               </div>
             </div>
@@ -696,7 +795,7 @@ export const PublicWebsite = ({
 
           <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '20px', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '12px', fontSize: '13px', color: '#64748b' }}>
             <span>© 2026 Career Guidance and Information Portal. All rights reserved.</span>
-            <span>{cms.contact_email}</span>
+            <span>Official Career &amp; Scholarship Hub</span>
           </div>
         </div>
       </footer>

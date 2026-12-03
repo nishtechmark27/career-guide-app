@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import PublicWebsite from './pages/PublicWebsite';
 import AdminLogin from './pages/AdminLogin';
 import AdminDashboard from './pages/AdminDashboard';
-import { portalService } from './services/portalService';
+import { portalService, DEFAULT_WEBSITE_CONTENT } from './services/portalService';
 
 const EMPTY_CATALOG = {
   jobs: [],
@@ -11,7 +11,7 @@ const EMPTY_CATALOG = {
   courses: [],
   careers: [],
   notifications: [],
-  websiteContent: null,
+  websiteContent: DEFAULT_WEBSITE_CONTENT,
   currentAppVersion: null,
   appVersions: [],
   supabaseConnected: false
@@ -38,16 +38,28 @@ function getInitialView(hasSession) {
   return 'website';
 }
 
+function getInitialLoginMode() {
+  const hash = window.location.hash.toLowerCase();
+  return hash === '#admin-register' ? 'register' : 'login';
+}
+
 export default function App() {
   const [adminUser, setAdminUser] = useState(() => readStoredAdminUser());
   const [view, setView] = useState(() => getInitialView(Boolean(readStoredAdminUser())));
+  const [loginMode, setLoginMode] = useState(() => getInitialLoginMode());
   const [catalog, setCatalog] = useState(EMPTY_CATALOG);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
 
   const loadCatalog = useCallback(async (includeUnpublished = false) => {
     try {
       const data = await portalService.fetchPublicCatalog({ includeUnpublished });
-      setCatalog((prev) => ({ ...prev, ...data }));
+      setCatalog((prev) => ({
+        ...prev,
+        ...data,
+        websiteContent: data.websiteContent
+          ? { ...DEFAULT_WEBSITE_CONTENT, ...data.websiteContent }
+          : prev.websiteContent || DEFAULT_WEBSITE_CONTENT
+      }));
     } catch (err) {
       console.error('Failed to load portal catalog:', err);
     } finally {
@@ -87,13 +99,17 @@ export default function App() {
     };
   }, [adminUser, view]);
 
-  const navigateTo = (nextView) => {
+  const navigateTo = (nextView, mode = 'login') => {
+    if (nextView === 'login') {
+      setLoginMode(mode === 'register' ? 'register' : 'login');
+    }
     setView(nextView);
     if (nextView === 'admin' || nextView === 'login') {
-      if (window.location.hash !== '#admin') {
-        window.history.replaceState(null, '', '#admin');
+      const targetHash = nextView === 'login' && mode === 'register' ? '#admin-register' : '#admin';
+      if (window.location.hash !== targetHash) {
+        window.history.replaceState(null, '', targetHash);
       }
-    } else if (window.location.hash === '#admin' || window.location.hash === '#/admin') {
+    } else if (window.location.hash.startsWith('#admin') || window.location.hash === '#/admin') {
       window.history.replaceState(null, '', '#home');
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -117,6 +133,7 @@ export default function App() {
   if (view === 'login') {
     return (
       <AdminLogin
+        initialMode={loginMode}
         onBackToWebsite={() => navigateTo('website')}
         onLoginSuccess={handleLoginSuccess}
       />
@@ -127,6 +144,7 @@ export default function App() {
     if (!adminUser) {
       return (
         <AdminLogin
+          initialMode={loginMode}
           onBackToWebsite={() => navigateTo('website')}
           onLoginSuccess={handleLoginSuccess}
         />
@@ -149,7 +167,7 @@ export default function App() {
       catalog={catalog}
       loadingCatalog={loadingCatalog}
       isAdminLoggedIn={Boolean(adminUser)}
-      onNavigateLogin={() => navigateTo('login')}
+      onNavigateLogin={(mode = 'login') => navigateTo('login', mode)}
       onOpenAdmin={() => navigateTo(adminUser ? 'admin' : 'login')}
     />
   );

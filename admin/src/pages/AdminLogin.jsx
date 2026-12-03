@@ -1,15 +1,39 @@
-import React, { useState } from 'react';
-import { ShieldCheck, ArrowLeft, Lock, Mail, KeyRound } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  ShieldCheck, ArrowLeft, Lock, Mail, KeyRound, User, Phone, Briefcase, Building2, UserPlus, LogIn, CheckCircle2
+} from 'lucide-react';
 import { portalService } from '../services/portalService';
 
-export const AdminLogin = ({ onBackToWebsite, onLoginSuccess }) => {
+export const AdminLogin = ({ onBackToWebsite, onLoginSuccess, initialMode = 'login' }) => {
+  const [mode, setMode] = useState(initialMode); // 'login' | 'register'
   const [step, setStep] = useState('credentials'); // 'credentials' | 'otp'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [regForm, setRegForm] = useState({
+    name: '',
+    designation: '',
+    organization: '',
+    phone: ''
+  });
   const [otp, setOtp] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
+
+  useEffect(() => {
+    setMode(initialMode);
+    setStep('credentials');
+    setError('');
+    setInfo('');
+  }, [initialMode]);
+
+  const switchMode = (nextMode) => {
+    setMode(nextMode);
+    setStep('credentials');
+    setOtp('');
+    setError('');
+    setInfo('');
+  };
 
   const handleRequestOtp = async (e) => {
     e.preventDefault();
@@ -17,13 +41,29 @@ export const AdminLogin = ({ onBackToWebsite, onLoginSuccess }) => {
     setInfo('');
     setLoading(true);
     try {
-      const res = await portalService.requestAdminOtp(email.trim(), password);
-      if (res.success) {
-        setStep('otp');
-        setInfo(`A 6-digit verification code has been dispatched to ${email.trim()}.`);
+      const cleanEmail = email.trim();
+      if (mode === 'register') {
+        const res = await portalService.requestProfessionalAdminOtp({
+          name: regForm.name.trim(),
+          designation: regForm.designation.trim(),
+          organization: regForm.organization.trim(),
+          phone: regForm.phone.trim(),
+          email: cleanEmail,
+          password
+        });
+        if (res.success) {
+          setStep('otp');
+          setInfo(`A 6-digit account activation OTP has been sent to ${cleanEmail}.`);
+        }
+      } else {
+        const res = await portalService.requestAdminOtp(cleanEmail, password);
+        if (res.success) {
+          setStep('otp');
+          setInfo(`A 6-digit verification code has been dispatched to ${cleanEmail}.`);
+        }
       }
     } catch (err) {
-      setError(err.message || 'Invalid administrator credentials.');
+      setError(err.message || (mode === 'register' ? 'Unable to start professional admin registration.' : 'Invalid administrator credentials.'));
     } finally {
       setLoading(false);
     }
@@ -34,7 +74,11 @@ export const AdminLogin = ({ onBackToWebsite, onLoginSuccess }) => {
     setError('');
     setLoading(true);
     try {
-      const res = await portalService.verifyAdminOtp(email.trim(), otp.trim());
+      const cleanEmail = email.trim();
+      const res =
+        mode === 'register'
+          ? await portalService.verifyProfessionalAdminOtp(cleanEmail, otp.trim())
+          : await portalService.verifyAdminOtp(cleanEmail, otp.trim());
       onLoginSuccess(res.user);
     } catch (err) {
       setError(err.message || 'OTP verification failed.');
@@ -47,12 +91,14 @@ export const AdminLogin = ({ onBackToWebsite, onLoginSuccess }) => {
     setError('');
     setInfo('');
     try {
-      await portalService.resendAdminOtp(email.trim());
+      await portalService.resendAdminOtp(email.trim(), mode === 'register' ? 'registration' : 'login');
       setInfo('A new 6-digit verification OTP has been dispatched.');
     } catch (err) {
       setError(err.message || 'Please wait before resending.');
     }
   };
+
+  const isRegister = mode === 'register';
 
   return (
     <div style={{
@@ -64,7 +110,7 @@ export const AdminLogin = ({ onBackToWebsite, onLoginSuccess }) => {
       justifyContent: 'center',
       padding: '24px'
     }}>
-      <div style={{ width: '100%', maxWidth: '440px' }}>
+      <div style={{ width: '100%', maxWidth: isRegister && step === 'credentials' ? '520px' : '450px' }}>
         <button
           type="button"
           onClick={onBackToWebsite}
@@ -84,29 +130,90 @@ export const AdminLogin = ({ onBackToWebsite, onLoginSuccess }) => {
           <ArrowLeft size={16} /> Back to Public Website
         </button>
 
-        <div className="light-card" style={{ padding: '34px 30px' }}>
+        <div className="light-card" style={{ padding: '32px 28px' }}>
+          {/* Mode Tabs: Login vs Create Professional Admin Account */}
           <div style={{
-            width: '52px',
-            height: '52px',
-            borderRadius: '16px',
-            background: 'linear-gradient(135deg, #2563eb, #7c3aed)',
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '8px',
+            background: '#eff6ff',
+            padding: '5px',
+            borderRadius: '14px',
+            border: '1px solid #dbeafe',
+            marginBottom: '22px'
+          }}>
+            <button
+              type="button"
+              onClick={() => switchMode('login')}
+              style={{
+                padding: '10px 12px',
+                borderRadius: '10px',
+                border: 'none',
+                fontWeight: 700,
+                fontSize: '13.5px',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px',
+                background: !isRegister ? '#ffffff' : 'transparent',
+                color: !isRegister ? '#2563eb' : '#475569',
+                boxShadow: !isRegister ? '0 2px 8px rgba(37, 99, 235, 0.12)' : 'none'
+              }}
+            >
+              <LogIn size={15} /> Admin Login
+            </button>
+            <button
+              type="button"
+              onClick={() => switchMode('register')}
+              style={{
+                padding: '10px 12px',
+                borderRadius: '10px',
+                border: 'none',
+                fontWeight: 700,
+                fontSize: '13.5px',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px',
+                background: isRegister ? '#ffffff' : 'transparent',
+                color: isRegister ? '#7c3aed' : '#475569',
+                boxShadow: isRegister ? '0 2px 8px rgba(124, 58, 237, 0.12)' : 'none'
+              }}
+            >
+              <UserPlus size={15} /> Create Admin Account
+            </button>
+          </div>
+
+          <div style={{
+            width: '50px',
+            height: '50px',
+            borderRadius: '15px',
+            background: isRegister
+              ? 'linear-gradient(135deg, #7c3aed, #2563eb)'
+              : 'linear-gradient(135deg, #2563eb, #0ea5e9)',
             color: '#ffffff',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            marginBottom: '16px',
-            boxShadow: '0 8px 20px rgba(37, 99, 235, 0.25)'
+            marginBottom: '14px',
+            boxShadow: '0 8px 20px rgba(37, 99, 235, 0.22)'
           }}>
-            <ShieldCheck size={26} />
+            {isRegister ? <UserPlus size={24} /> : <ShieldCheck size={25} />}
           </div>
 
-          <h1 style={{ fontSize: '24px', fontWeight: 800, marginBottom: '6px' }}>
-            {step === 'credentials' ? 'Administrator Portal Login' : 'Verify Admin OTP'}
+          <h1 style={{ fontSize: '23px', fontWeight: 800, marginBottom: '6px' }}>
+            {step === 'otp'
+              ? (isRegister ? 'Verify & Activate Admin Account' : 'Verify Admin OTP')
+              : (isRegister ? 'Create Professional Admin Account' : 'Administrator Portal Login')}
           </h1>
-          <p style={{ fontSize: '14px', color: '#64748b', marginBottom: '22px' }}>
-            {step === 'credentials'
-              ? 'Authorized administrators only. Mandatory OTP verification is enforced.'
-              : 'Enter the 6-digit security code sent to your administrator email.'}
+          <p style={{ fontSize: '13.5px', color: '#64748b', marginBottom: '20px', lineHeight: 1.55 }}>
+            {step === 'otp'
+              ? `Enter the 6-digit security code sent to ${email.trim()}.`
+              : isRegister
+                ? 'For authorized career counselors, placement officers, and academic portal administrators. Email OTP verification is mandatory.'
+                : 'Authorized administrators only. Mandatory 6-digit email OTP verification is enforced on every login.'}
           </p>
 
           {error && (
@@ -121,16 +228,78 @@ export const AdminLogin = ({ onBackToWebsite, onLoginSuccess }) => {
           )}
 
           {step === 'credentials' ? (
-            <form onSubmit={handleRequestOtp} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <form onSubmit={handleRequestOtp} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              {isRegister && (
+                <>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                    <div>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', fontWeight: 600, marginBottom: '5px' }}>
+                        <User size={13} color="#7c3aed" /> Full Name
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        className="input-field"
+                        placeholder="Dr. Priya Nair"
+                        value={regForm.name}
+                        onChange={(e) => setRegForm({ ...regForm, name: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', fontWeight: 600, marginBottom: '5px' }}>
+                        <Phone size={13} color="#7c3aed" /> Phone Number
+                      </label>
+                      <input
+                        type="tel"
+                        required
+                        className="input-field"
+                        placeholder="+91 9876543210"
+                        value={regForm.phone}
+                        onChange={(e) => setRegForm({ ...regForm, phone: e.target.value })}
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                    <div>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', fontWeight: 600, marginBottom: '5px' }}>
+                        <Briefcase size={13} color="#7c3aed" /> Professional Role
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        className="input-field"
+                        placeholder="Career Counselor / TPO"
+                        value={regForm.designation}
+                        onChange={(e) => setRegForm({ ...regForm, designation: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', fontWeight: 600, marginBottom: '5px' }}>
+                        <Building2 size={13} color="#7c3aed" /> Organization / University
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        className="input-field"
+                        placeholder="University Career Cell"
+                        value={regForm.organization}
+                        onChange={(e) => setRegForm({ ...regForm, organization: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+
               <div>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
-                  <Mail size={14} color="#2563eb" /> Administrator Email
+                  <Mail size={14} color="#2563eb" /> {isRegister ? 'Professional Email' : 'Administrator Email'}
                 </label>
                 <input
                   type="email"
                   required
                   className="input-field"
-                  placeholder="admin@careerguide.com"
+                  placeholder={isRegister ? 'counselor@institution.edu' : 'admin@careerguide.com'}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                 />
@@ -143,15 +312,20 @@ export const AdminLogin = ({ onBackToWebsite, onLoginSuccess }) => {
                 <input
                   type="password"
                   required
+                  minLength={6}
                   className="input-field"
-                  placeholder="Enter administrator password"
+                  placeholder={isRegister ? 'Create a strong password (min 6 chars)' : 'Enter administrator password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
               </div>
 
-              <button type="submit" className="btn btn-primary" disabled={loading} style={{ width: '100%', padding: '13px' }}>
-                {loading ? 'Verifying Credentials...' : 'Continue with OTP Verification →'}
+              <button type="submit" className="btn btn-primary" disabled={loading} style={{ width: '100%', padding: '13px', marginTop: '4px' }}>
+                {loading
+                  ? 'Sending Verification OTP...'
+                  : isRegister
+                    ? 'Create Professional Account & Send OTP →'
+                    : 'Continue with OTP Verification →'}
               </button>
             </form>
           ) : (
@@ -174,7 +348,11 @@ export const AdminLogin = ({ onBackToWebsite, onLoginSuccess }) => {
               </div>
 
               <button type="submit" className="btn btn-primary" disabled={loading || otp.length !== 6} style={{ width: '100%', padding: '13px' }}>
-                {loading ? 'Verifying...' : 'Verify & Open Dashboard'}
+                {loading
+                  ? 'Verifying...'
+                  : isRegister
+                    ? 'Verify OTP & Activate Admin Account'
+                    : 'Verify & Open Dashboard'}
               </button>
 
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px' }}>
@@ -182,11 +360,33 @@ export const AdminLogin = ({ onBackToWebsite, onLoginSuccess }) => {
                   Resend OTP
                 </button>
                 <button type="button" onClick={() => { setStep('credentials'); setError(''); }} style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer' }}>
-                  Change Email
+                  {isRegister ? 'Edit Details' : 'Change Email'}
                 </button>
               </div>
             </form>
           )}
+        </div>
+
+        {/* Concise Admin Capabilities & Access Guide */}
+        <div className="light-card" style={{ marginTop: '16px', padding: '20px 24px', background: '#ffffff' }}>
+          <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0f172a', marginBottom: '8px' }}>
+            What Administrators Can Access &amp; Work On
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 14px', fontSize: '12.5px', color: '#475569' }}>
+            {[
+              'Publish / unpublish Jobs & Internships',
+              'Curate Scholarships, Courses & Careers',
+              'Edit Public Website CMS content live',
+              'Manage Student accounts & applications',
+              'Push Notifications & Android APK updates',
+              'Audit security logs & portal settings'
+            ].map((item) => (
+              <div key={item} style={{ display: 'flex', alignItems: 'flex-start', gap: '6px' }}>
+                <CheckCircle2 size={14} color="#2563eb" style={{ flexShrink: 0, marginTop: '2px' }} />
+                <span>{item}</span>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </div>
