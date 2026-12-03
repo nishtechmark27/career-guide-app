@@ -37,6 +37,26 @@
       ],
       "joinDate": "September 2026",
       "avatar": "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80"
+    },
+    {
+      "id": "usr_1796304842604",
+      "name": "nischal k",
+      "email": "nischalk762@gmail.com",
+      "phone": "+919986919988",
+      "password": "nischalk@#123",
+      "role": "student",
+      "isActive": true,
+      "educationLevel": "Undergraduate",
+      "college": "University / College",
+      "stream": "Computer Science",
+      "bio": "Dedicated learner preparing for career excellence.",
+      "targetCareer": "AI/ML Engineer",
+      "skills": [
+        "Problem Solving",
+        "Communication"
+      ],
+      "joinDate": "December 2026",
+      "avatar": null
     }
   ],
   "careers": [
@@ -788,26 +808,6 @@
       "isVerified": false,
       "expiresAt": "2026-12-03T13:34:00.966Z",
       "createdAt": "2026-12-03T13:29:00.966Z"
-    },
-    {
-      "id": "otp_1796304568293",
-      "userId": null,
-      "email": "nischalk762@gmail.com",
-      "hashedOtp": "657b096b64324f7bd4bbda0dcf92278fc40be2e3242037e25abbad877e880e03",
-      "purpose": "registration",
-      "registrationData": {
-        "name": "nischal k",
-        "email": "nischalk762@gmail.com",
-        "phone": "+919986919988",
-        "password": "nischalk@#123",
-        "educationLevel": "Undergraduate",
-        "college": "University / College",
-        "stream": "Computer Science"
-      },
-      "attempts": 0,
-      "isVerified": false,
-      "expiresAt": "2026-12-03T13:34:28.293Z",
-      "createdAt": "2026-12-03T13:29:28.293Z"
     }
   ],
   "aptitudeResults": []

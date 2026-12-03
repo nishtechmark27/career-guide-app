@@ -36,7 +36,7 @@ export const sendOTPEmail = async (email, otp, purpose) => {
       console.warn("ℹ Resend API key not configured in environment. Logged OTP in console.");
       return { sent: false, note: "Resend API key missing" };
     }
-    const { data, error } = await resend.emails.send({
+    const payload = {
       from: "Career Guidance <onboarding@resend.dev>",
       to: [email],
       subject,
@@ -85,7 +85,15 @@ export const sendOTPEmail = async (email, otp, purpose) => {
           </div>
         </div>
       `
-    });
+    };
+
+    let { data, error } = await resend.emails.send(payload);
+    if (error && /unable to fetch|network|timeout/i.test(error.message || "")) {
+      await new Promise((r) => setTimeout(r, 500));
+      const retry = await resend.emails.send(payload);
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       console.warn("Resend API warning (recipient restriction on testing domain):", error.message);

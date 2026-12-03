@@ -5,8 +5,8 @@ import { OtpVerificationScreen } from './OtpVerificationScreen';
 
 export const LoginScreen = () => {
   const { completeAuth, navigate } = useApp();
-  const [email, setEmail] = useState('student@email.com');
-  const [password, setPassword] = useState('password123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [showOtp, setShowOtp] = useState(false);
