@@ -139,22 +139,38 @@ export const portalService = {
     };
   },
 
-  // Subscribe to Supabase Realtime updates
+  // Subscribe to live catalog sync (focus/visibility + optional Supabase Realtime WebSocket)
   subscribeRealtime(onUpdate) {
-    const channel = supabase
-      .channel('portal-live-sync')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'placements' }, onUpdate)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'internships' }, onUpdate)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'scholarships' }, onUpdate)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'courses' }, onUpdate)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'careers' }, onUpdate)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, onUpdate)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'website_content' }, onUpdate)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'app_versions' }, onUpdate)
-      .subscribe();
+    const intervalId = setInterval(() => {
+      if (document.visibilityState === 'visible') onUpdate();
+    }, 20000);
+
+    const onFocus = () => onUpdate();
+    window.addEventListener('focus', onFocus);
+
+    let channel = null;
+    if (import.meta.env.VITE_ENABLE_SUPABASE_REALTIME === 'true') {
+      channel = supabase
+        .channel('portal-live-sync')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'placements' }, onUpdate)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'internships' }, onUpdate)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'scholarships' }, onUpdate)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'courses' }, onUpdate)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'careers' }, onUpdate)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, onUpdate)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'website_content' }, onUpdate)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'app_versions' }, onUpdate)
+        .subscribe((status) => {
+          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            supabase.removeChannel(channel);
+          }
+        });
+    }
 
     return () => {
-      supabase.removeChannel(channel);
+      clearInterval(intervalId);
+      window.removeEventListener('focus', onFocus);
+      if (channel) supabase.removeChannel(channel);
     };
   },
 

@@ -1503,6 +1503,69 @@ app.put('/api/website/content', requireAdmin, (req, res) => {
   res.json({ success: true, content: db.websiteContent });
 });
 
+app.get('/api/download/ios-profile', (req, res) => {
+  const db = getDB();
+  const versions = db.appVersions || [];
+  const current = versions.find((v) => v.is_current) || versions[0] || {};
+  const rawUrl = req.query.url || current.ios_web_url || process.env.MOBILE_APP_URL || 'https://nishtechmark27.github.io/career-guide-app/';
+  const targetUrl = sanitizeOfficialUrl(rawUrl) || 'https://nishtechmark27.github.io/career-guide-app/';
+  const escapedUrl = targetUrl.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  const mobileConfig = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>PayloadContent</key>
+  <array>
+    <dict>
+      <key>FullScreen</key>
+      <true/>
+      <key>IsRemovable</key>
+      <true/>
+      <key>Label</key>
+      <string>Career Guide</string>
+      <key>PayloadDescription</key>
+      <string>Installs the Career Guidance &amp; Information Portal web app on your iPhone or iPad Home Screen.</string>
+      <key>PayloadDisplayName</key>
+      <string>Career Guide Web App</string>
+      <key>PayloadIdentifier</key>
+      <string>com.careerguide.studentapp.webclip</string>
+      <key>PayloadType</key>
+      <string>com.apple.webClip.managed</string>
+      <key>PayloadUUID</key>
+      <string>8f52e2d4-3c8a-4d72-b1c9-2b90c2026001</string>
+      <key>PayloadVersion</key>
+      <integer>1</integer>
+      <key>Precomposed</key>
+      <true/>
+      <key>URL</key>
+      <string>${escapedUrl}</string>
+    </dict>
+  </array>
+  <key>PayloadDescription</key>
+  <string>Installs Career Guidance &amp; Information Portal on iOS.</string>
+  <key>PayloadDisplayName</key>
+  <string>Career Guidance Portal (iOS)</string>
+  <key>PayloadIdentifier</key>
+  <string>com.careerguide.studentapp.profile</string>
+  <key>PayloadOrganization</key>
+  <string>Career Guidance and Information Portal</string>
+  <key>PayloadRemovalDisallowed</key>
+  <false/>
+  <key>PayloadType</key>
+  <string>Configuration</string>
+  <key>PayloadUUID</key>
+  <string>8f52e2d4-3c8a-4d72-b1c9-2b90c2026002</string>
+  <key>PayloadVersion</key>
+  <integer>1</integer>
+</dict>
+</plist>`;
+
+  res.setHeader('Content-Type', 'application/x-apple-aspen-config');
+  res.setHeader('Content-Disposition', 'attachment; filename="CareerGuide-iOS.mobileconfig"');
+  res.send(mobileConfig);
+});
+
 app.get('/api/app-versions', (req, res) => {
   const db = getDB();
   const versions = db.appVersions || [];
@@ -1522,10 +1585,12 @@ app.post('/api/app-versions', requireAdmin, (req, res) => {
       v.is_current = false;
     });
   }
+  const iosUrl = req.body.ios_url ? sanitizeOfficialUrl(req.body.ios_url) : '';
   const entry = {
     id: `ver_${Date.now()}`,
     version: String(req.body.version || 'v1.0.20').trim(),
     apk_url: apkUrl,
+    ios_url: iosUrl || '',
     storage_path: String(req.body.storage_path || ''),
     release_notes: String(req.body.release_notes || ''),
     file_size: String(req.body.file_size || '4.2 MB'),

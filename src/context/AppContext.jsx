@@ -163,19 +163,33 @@ export const AppProvider = ({ children }) => {
     };
     syncPortalData();
 
-    const channel = supabase
-      .channel('mobile-live-sync')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'careers' }, syncPortalData)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'courses' }, syncPortalData)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'scholarships' }, syncPortalData)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'internships' }, syncPortalData)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'placements' }, syncPortalData)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, syncPortalData)
-      .subscribe();
+    const intervalId = setInterval(() => {
+      if (document.visibilityState === 'visible') syncPortalData();
+    }, 20000);
+    window.addEventListener('focus', syncPortalData);
+
+    let channel = null;
+    if (import.meta.env.VITE_ENABLE_SUPABASE_REALTIME === 'true') {
+      channel = supabase
+        .channel('mobile-live-sync')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'careers' }, syncPortalData)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'courses' }, syncPortalData)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'scholarships' }, syncPortalData)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'internships' }, syncPortalData)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'placements' }, syncPortalData)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, syncPortalData)
+        .subscribe((status) => {
+          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            supabase.removeChannel(channel);
+          }
+        });
+    }
 
     return () => {
       active = false;
-      supabase.removeChannel(channel);
+      clearInterval(intervalId);
+      window.removeEventListener('focus', syncPortalData);
+      if (channel) supabase.removeChannel(channel);
     };
   }, [isAuthenticated]);
 
