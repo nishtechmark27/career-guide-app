@@ -593,7 +593,61 @@ const initialData = {
       actionType: "course",
       targetId: "course-ml-specialization"
     }
-  ]
+  ],
+  websiteContent: {
+    id: "main",
+    announcement_banner: "Admissions & 2026 Scholarship Applications are now open across verified official portals.",
+    hero_heading: "Discover Your Path. Build Your Future.",
+    hero_description: "Your journey towards the right career starts here. Explore opportunities, discover scholarships, find internships, and access career guidance in one place.",
+    about_intro: "Career Guidance and Information Portal is an integrated student mentorship, assessment, and verified opportunity discovery ecosystem designed to connect students with authentic education and career pathways.",
+    about_purpose: "To eliminate misinformation and fragmented portals by organizing verified jobs, internships, scholarships, courses, and structured roadmaps in one intuitive experience.",
+    about_mission: "Empower every student across urban and rural communities with accurate career intelligence, personalized aptitude guidance, and direct access to official application portals.",
+    about_vision: "A future where every learner confidently transitions from classroom education to meaningful, high-impact careers.",
+    student_benefits: [
+      "Verified Official Application Links",
+      "AI-Matched Career Roadmaps",
+      "Real-Time Scholarship & Deadline Alerts",
+      "Free & Certified Course Discovery"
+    ],
+    features_list: [
+      { key: "career", title: "Career Exploration", description: "Explore salary ranges, demand trends, and detailed skill breakdowns across tech, healthcare, design, and business." },
+      { key: "aptitude", title: "Aptitude Assessment", description: "Take structured assessments evaluating your logical, analytical, and creative problem-solving strengths." },
+      { key: "jobs", title: "Job Opportunities", description: "Browse entry-level graduate placements and connect directly to official company recruitment portals." },
+      { key: "internships", title: "Internship Discovery", description: "Find verified government and corporate internships with clear stipends, duration, and remote filters." },
+      { key: "scholarships", title: "Scholarship Discovery", description: "Discover merit and need-based national scholarships with eligibility checklists and deadline alerts." },
+      { key: "courses", title: "Course Discovery", description: "Access free and certified top-rated programs from IIT NPTEL, Harvard, Coursera, and Google." },
+      { key: "recommendations", title: "Career Recommendations", description: "Receive personalized career match scores aligned with your skills, interests, and assessment outcomes." },
+      { key: "notifications", title: "Notifications", description: "Stay ahead of closing deadlines, roadmap milestones, and newly published opportunities." }
+    ],
+    contact_email: "support@careerguideportal.org",
+    contact_phone: "+91 800-123-4567",
+    contact_address: "Innovation Hub, Academic Technology Campus, Bengaluru, India",
+    footer_tagline: "Empowering students with verified career roadmaps, assessments, scholarships, internships, and placement opportunities.",
+    social_links: {
+      github: "https://github.com/nishtechmark27/career-guide-app",
+      linkedin: "https://www.linkedin.com",
+      twitter: "https://x.com",
+      youtube: "https://www.youtube.com"
+    },
+    updated_at: "2026-12-03T00:00:00Z"
+  },
+  appVersions: [
+    {
+      id: "ver_1_0_19",
+      version: "v1.0.19",
+      apk_url: "https://github.com/nishtechmark27/career-guide-app/releases/download/v1.0.19/CareerGuide-v1.0.apk",
+      storage_path: "",
+      release_notes: "Production release with mandatory Email OTP verification, personalized AI career matching, and verified official application portals.",
+      file_size: "4.23 MB",
+      min_android_version: "Android 7.0 (API 24)+",
+      release_date: "2026-12-01",
+      is_download_enabled: true,
+      is_current: true,
+      created_at: "2026-12-01T00:00:00Z"
+    }
+  ],
+  contactMessages: [],
+  adminActivityLogs: []
 };
 
 let cachedDB = null;
@@ -633,6 +687,10 @@ export const getDB = () => {
     parsed.reminders = parsed.reminders || initialData.reminders;
     parsed.feedbacks = parsed.feedbacks || initialData.feedbacks;
     parsed.notifications = parsed.notifications || initialData.notifications;
+    parsed.websiteContent = parsed.websiteContent || initialData.websiteContent;
+    parsed.appVersions = parsed.appVersions || initialData.appVersions;
+    parsed.contactMessages = parsed.contactMessages || [];
+    parsed.adminActivityLogs = parsed.adminActivityLogs || [];
     const now = Date.now();
     parsed.otpVerifications = (parsed.otpVerifications || []).filter(
       (o) => new Date(o.expiresAt).getTime() > now

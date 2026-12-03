@@ -219,6 +219,36 @@ const formatUserResponse = (user) => ({
 });
 
 /**
+ * Helper: Log Administrator Activity for auditing
+ */
+const logAdminActivity = (db, adminEmail, action, entityType, entityId = '', details = '') => {
+  db.adminActivityLogs = db.adminActivityLogs || [];
+  db.adminActivityLogs.unshift({
+    id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    admin_email: adminEmail || 'admin@careerguide.com',
+    action,
+    entity_type: entityType,
+    entity_id: String(entityId),
+    details,
+    created_at: new Date().toISOString()
+  });
+  if (db.adminActivityLogs.length > 200) {
+    db.adminActivityLogs = db.adminActivityLogs.slice(0, 200);
+  }
+};
+
+/**
+ * Helper: Filter published items unless request is authenticated admin asking for all
+ */
+const filterVisibility = (req, items) => {
+  if (req.query.includeUnpublished === 'true') {
+    const authUser = getAuthUserFromHeader(req);
+    if (authUser?.role === 'admin') return items;
+  }
+  return items.filter((item) => item.isPublished !== false && item.is_published !== false);
+};
+
+/**
  * Helper: Check live Supabase connectivity
  */
 const checkSupabaseStatus = async () => {
@@ -689,7 +719,7 @@ app.put('/api/auth/profile', requireAuth, (req, res) => {
 app.get('/api/careers', (req, res) => {
   const db = getDB();
   const { category, search, sort } = req.query;
-  let careers = [...db.careers];
+  let careers = filterVisibility(req, [...db.careers]);
 
   if (category && category !== 'All') {
     careers = careers.filter((c) => c.category?.toLowerCase() === category.toLowerCase());
@@ -728,8 +758,9 @@ app.get('/api/careers/:id', (req, res) => {
 
 app.post('/api/careers', requireAdmin, (req, res) => {
   const db = getDB();
-  const career = { id: req.body.id || `career-${Date.now()}`, ...req.body };
+  const career = { id: req.body.id || `career-${Date.now()}`, isPublished: true, ...req.body };
   db.careers.push(career);
+  logAdminActivity(db, req.authUser.email, 'CREATE', 'career', career.id, `Added career: ${career.title}`);
   saveDB(db);
   res.status(201).json({ success: true, career });
 });
@@ -739,15 +770,17 @@ app.put('/api/careers/:id', requireAdmin, (req, res) => {
   const idx = db.careers.findIndex((c) => c.id === req.params.id || c.careerId === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Career not found' });
   db.careers[idx] = { ...db.careers[idx], ...req.body };
+  logAdminActivity(db, req.authUser.email, 'UPDATE', 'career', req.params.id, `Updated career: ${db.careers[idx].title}`);
   saveDB(db);
   res.json({ success: true, career: db.careers[idx] });
 });
 
 app.delete('/api/careers/:id', requireAdmin, (req, res) => {
   const db = getDB();
-  const initialLen = db.careers.length;
-  db.careers = db.careers.filter((c) => c.id !== req.params.id && c.careerId !== req.params.id);
-  if (db.careers.length === initialLen) return res.status(404).json({ error: 'Career not found' });
+  const target = db.careers.find((c) => c.id === req.params.id || c.careerId === req.params.id);
+  if (!target) return res.status(404).json({ error: 'Career not found' });
+  db.careers = db.careers.filter((c) => c.id !== target.id);
+  logAdminActivity(db, req.authUser.email, 'DELETE', 'career', req.params.id, `Deleted career: ${target.title}`);
   saveDB(db);
   res.json({ success: true, message: 'Career deleted successfully' });
 });
@@ -782,7 +815,7 @@ app.put('/api/roadmap/:careerId/step/:stepNumber', requireAuth, (req, res) => {
 app.get('/api/courses', (req, res) => {
   const db = getDB();
   const { category, pricingType, level, search, sort } = req.query;
-  let courses = [...db.courses];
+  let courses = filterVisibility(req, [...db.courses]);
 
   if (category && category !== 'All') {
     courses = courses.filter((c) => c.category?.toLowerCase() === category.toLowerCase());
@@ -819,8 +852,9 @@ app.post('/api/courses', requireAdmin, (req, res) => {
   const db = getDB();
   const officialUrl = sanitizeOfficialUrl(req.body.officialUrl || req.body.externalUrl);
   if (!officialUrl) return res.status(400).json({ error: 'A valid official https:// URL is required.' });
-  const course = { id: req.body.id || req.body.courseId || `course-${Date.now()}`, ...req.body, officialUrl };
-  db.courses.push(course);
+  const course = { id: req.body.id || req.body.courseId || `course-${Date.now()}`, isPublished: true, ...req.body, officialUrl };
+  db.courses.unshift(course);
+  logAdminActivity(db, req.authUser.email, 'CREATE', 'course', course.id, `Added course: ${course.title}`);
   saveDB(db);
   res.status(201).json({ success: true, course });
 });
@@ -832,15 +866,17 @@ app.put('/api/courses/:id', requireAdmin, (req, res) => {
   const updates = { ...req.body };
   if (updates.officialUrl) updates.officialUrl = sanitizeOfficialUrl(updates.officialUrl);
   db.courses[idx] = { ...db.courses[idx], ...updates };
+  logAdminActivity(db, req.authUser.email, 'UPDATE', 'course', req.params.id, `Updated course: ${db.courses[idx].title}`);
   saveDB(db);
   res.json({ success: true, course: db.courses[idx] });
 });
 
 app.delete('/api/courses/:id', requireAdmin, (req, res) => {
   const db = getDB();
-  const initialLen = db.courses.length;
-  db.courses = db.courses.filter((c) => c.id !== req.params.id && c.courseId !== req.params.id);
-  if (db.courses.length === initialLen) return res.status(404).json({ error: 'Course not found' });
+  const target = db.courses.find((c) => c.id === req.params.id || c.courseId === req.params.id);
+  if (!target) return res.status(404).json({ error: 'Course not found' });
+  db.courses = db.courses.filter((c) => c.id !== target.id);
+  logAdminActivity(db, req.authUser.email, 'DELETE', 'course', req.params.id, `Deleted course: ${target.title}`);
   saveDB(db);
   res.json({ success: true, message: 'Course deleted successfully' });
 });
@@ -851,7 +887,7 @@ app.delete('/api/courses/:id', requireAdmin, (req, res) => {
 app.get('/api/scholarships', (req, res) => {
   const db = getDB();
   const { category, search, sort } = req.query;
-  let scholarships = [...db.scholarships];
+  let scholarships = filterVisibility(req, [...db.scholarships]);
 
   if (category && category !== 'All') {
     scholarships = scholarships.filter((s) => s.category?.toLowerCase().includes(category.toLowerCase()));
@@ -880,8 +916,9 @@ app.post('/api/scholarships', requireAdmin, (req, res) => {
   const db = getDB();
   const officialUrl = sanitizeOfficialUrl(req.body.officialUrl || req.body.externalUrl);
   if (!officialUrl) return res.status(400).json({ error: 'A valid official https:// URL is required.' });
-  const scholarship = { id: req.body.id || req.body.scholarshipId || `sch-${Date.now()}`, ...req.body, officialUrl };
-  db.scholarships.push(scholarship);
+  const scholarship = { id: req.body.id || req.body.scholarshipId || `sch-${Date.now()}`, isPublished: true, ...req.body, officialUrl };
+  db.scholarships.unshift(scholarship);
+  logAdminActivity(db, req.authUser.email, 'CREATE', 'scholarship', scholarship.id, `Added scholarship: ${scholarship.title}`);
   saveDB(db);
   res.status(201).json({ success: true, scholarship });
 });
@@ -893,15 +930,17 @@ app.put('/api/scholarships/:id', requireAdmin, (req, res) => {
   const updates = { ...req.body };
   if (updates.officialUrl) updates.officialUrl = sanitizeOfficialUrl(updates.officialUrl);
   db.scholarships[idx] = { ...db.scholarships[idx], ...updates };
+  logAdminActivity(db, req.authUser.email, 'UPDATE', 'scholarship', req.params.id, `Updated scholarship: ${db.scholarships[idx].title}`);
   saveDB(db);
   res.json({ success: true, scholarship: db.scholarships[idx] });
 });
 
 app.delete('/api/scholarships/:id', requireAdmin, (req, res) => {
   const db = getDB();
-  const initialLen = db.scholarships.length;
-  db.scholarships = db.scholarships.filter((s) => s.id !== req.params.id && s.scholarshipId !== req.params.id);
-  if (db.scholarships.length === initialLen) return res.status(404).json({ error: 'Scholarship not found' });
+  const target = db.scholarships.find((s) => s.id === req.params.id || s.scholarshipId === req.params.id);
+  if (!target) return res.status(404).json({ error: 'Scholarship not found' });
+  db.scholarships = db.scholarships.filter((s) => s.id !== target.id);
+  logAdminActivity(db, req.authUser.email, 'DELETE', 'scholarship', req.params.id, `Deleted scholarship: ${target.title}`);
   saveDB(db);
   res.json({ success: true, message: 'Scholarship deleted successfully' });
 });
@@ -912,7 +951,7 @@ app.delete('/api/scholarships/:id', requireAdmin, (req, res) => {
 app.get('/api/internships', (req, res) => {
   const db = getDB();
   const { sector, workType, search } = req.query;
-  let internships = [...db.internships];
+  let internships = filterVisibility(req, [...db.internships]);
 
   if (sector && sector !== 'All') {
     internships = internships.filter((i) => i.sector?.toLowerCase().includes(sector.toLowerCase()));
@@ -941,8 +980,9 @@ app.post('/api/internships', requireAdmin, (req, res) => {
   const db = getDB();
   const officialUrl = sanitizeOfficialUrl(req.body.officialUrl || req.body.externalUrl);
   if (!officialUrl) return res.status(400).json({ error: 'A valid official https:// URL is required.' });
-  const internship = { id: req.body.id || req.body.internshipId || `intern-${Date.now()}`, ...req.body, officialUrl };
-  db.internships.push(internship);
+  const internship = { id: req.body.id || req.body.internshipId || `intern-${Date.now()}`, isPublished: true, ...req.body, officialUrl };
+  db.internships.unshift(internship);
+  logAdminActivity(db, req.authUser.email, 'CREATE', 'internship', internship.id, `Added internship: ${internship.title}`);
   saveDB(db);
   res.status(201).json({ success: true, internship });
 });
@@ -954,15 +994,17 @@ app.put('/api/internships/:id', requireAdmin, (req, res) => {
   const updates = { ...req.body };
   if (updates.officialUrl) updates.officialUrl = sanitizeOfficialUrl(updates.officialUrl);
   db.internships[idx] = { ...db.internships[idx], ...updates };
+  logAdminActivity(db, req.authUser.email, 'UPDATE', 'internship', req.params.id, `Updated internship: ${db.internships[idx].title}`);
   saveDB(db);
   res.json({ success: true, internship: db.internships[idx] });
 });
 
 app.delete('/api/internships/:id', requireAdmin, (req, res) => {
   const db = getDB();
-  const initialLen = db.internships.length;
-  db.internships = db.internships.filter((i) => i.id !== req.params.id && i.internshipId !== req.params.id);
-  if (db.internships.length === initialLen) return res.status(404).json({ error: 'Internship not found' });
+  const target = db.internships.find((i) => i.id === req.params.id || i.internshipId === req.params.id);
+  if (!target) return res.status(404).json({ error: 'Internship not found' });
+  db.internships = db.internships.filter((i) => i.id !== target.id);
+  logAdminActivity(db, req.authUser.email, 'DELETE', 'internship', req.params.id, `Deleted internship: ${target.title}`);
   saveDB(db);
   res.json({ success: true, message: 'Internship deleted successfully' });
 });
@@ -973,7 +1015,7 @@ app.delete('/api/internships/:id', requireAdmin, (req, res) => {
 app.get('/api/jobs', (req, res) => {
   const db = getDB();
   const { location, search } = req.query;
-  let jobs = [...db.jobs];
+  let jobs = filterVisibility(req, [...db.jobs]);
 
   if (location && location !== 'All') {
     jobs = jobs.filter((j) => j.location?.toLowerCase().includes(location.toLowerCase()));
@@ -999,8 +1041,9 @@ app.post('/api/jobs', requireAdmin, (req, res) => {
   const db = getDB();
   const officialUrl = sanitizeOfficialUrl(req.body.officialUrl || req.body.externalUrl);
   if (!officialUrl) return res.status(400).json({ error: 'A valid official https:// URL is required.' });
-  const job = { id: req.body.id || req.body.placementId || `job-${Date.now()}`, ...req.body, officialUrl };
-  db.jobs.push(job);
+  const job = { id: req.body.id || req.body.placementId || `job-${Date.now()}`, isPublished: true, ...req.body, officialUrl };
+  db.jobs.unshift(job);
+  logAdminActivity(db, req.authUser.email, 'CREATE', 'job', job.id, `Added job: ${job.title}`);
   saveDB(db);
   res.status(201).json({ success: true, job });
 });
@@ -1012,15 +1055,17 @@ app.put('/api/jobs/:id', requireAdmin, (req, res) => {
   const updates = { ...req.body };
   if (updates.officialUrl) updates.officialUrl = sanitizeOfficialUrl(updates.officialUrl);
   db.jobs[idx] = { ...db.jobs[idx], ...updates };
+  logAdminActivity(db, req.authUser.email, 'UPDATE', 'job', req.params.id, `Updated job: ${db.jobs[idx].title}`);
   saveDB(db);
   res.json({ success: true, job: db.jobs[idx] });
 });
 
 app.delete('/api/jobs/:id', requireAdmin, (req, res) => {
   const db = getDB();
-  const initialLen = db.jobs.length;
-  db.jobs = db.jobs.filter((j) => j.id !== req.params.id && j.placementId !== req.params.id);
-  if (db.jobs.length === initialLen) return res.status(404).json({ error: 'Placement not found' });
+  const target = db.jobs.find((j) => j.id === req.params.id || j.placementId === req.params.id);
+  if (!target) return res.status(404).json({ error: 'Placement not found' });
+  db.jobs = db.jobs.filter((j) => j.id !== target.id);
+  logAdminActivity(db, req.authUser.email, 'DELETE', 'job', req.params.id, `Deleted job: ${target.title}`);
   saveDB(db);
   res.json({ success: true, message: 'Placement deleted successfully' });
 });
@@ -1196,8 +1241,31 @@ app.post('/api/bookmarks/opportunity', requireAuth, (req, res) => {
 // -----------------------------------------------------------------------------
 app.get('/api/notifications', (req, res) => {
   const db = getDB();
-  const unreadCount = db.notifications.filter((n) => !n.read).length;
-  res.json({ success: true, count: db.notifications.length, unreadCount, notifications: db.notifications });
+  const visible = filterVisibility(req, db.notifications);
+  const unreadCount = visible.filter((n) => !n.read).length;
+  res.json({ success: true, count: visible.length, unreadCount, notifications: visible });
+});
+
+app.post('/api/notifications', requireAdmin, (req, res) => {
+  const db = getDB();
+  const notif = {
+    id: `notif-${Date.now()}`,
+    title: String(req.body.title || '').trim(),
+    subtitle: String(req.body.subtitle || req.body.message || '').trim(),
+    badge: String(req.body.badge || 'Announcement'),
+    badgeType: req.body.badgeType || 'default',
+    timestamp: 'Just now',
+    read: false,
+    isPublished: req.body.isPublished !== false,
+    actionType: req.body.actionType || 'info',
+    targetId: req.body.targetId || '',
+    createdAt: new Date().toISOString()
+  };
+  if (!notif.title) return res.status(400).json({ error: 'Notification title is required.' });
+  db.notifications.unshift(notif);
+  logAdminActivity(db, req.authUser.email, 'CREATE', 'notification', notif.id, `Published notification: ${notif.title}`);
+  saveDB(db);
+  res.status(201).json({ success: true, notification: notif });
 });
 
 app.put('/api/notifications/:id/read', (req, res) => {
@@ -1217,6 +1285,26 @@ app.put('/api/notifications/read-all', (req, res) => {
   });
   saveDB(db);
   res.json({ success: true });
+});
+
+app.put('/api/notifications/:id', requireAdmin, (req, res) => {
+  const db = getDB();
+  const idx = db.notifications.findIndex((n) => n.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'Notification not found' });
+  db.notifications[idx] = { ...db.notifications[idx], ...req.body };
+  logAdminActivity(db, req.authUser.email, 'UPDATE', 'notification', req.params.id, `Updated notification: ${db.notifications[idx].title}`);
+  saveDB(db);
+  res.json({ success: true, notification: db.notifications[idx] });
+});
+
+app.delete('/api/notifications/:id', requireAdmin, (req, res) => {
+  const db = getDB();
+  const target = db.notifications.find((n) => n.id === req.params.id);
+  if (!target) return res.status(404).json({ error: 'Notification not found' });
+  db.notifications = db.notifications.filter((n) => n.id !== req.params.id);
+  logAdminActivity(db, req.authUser.email, 'DELETE', 'notification', req.params.id, `Deleted notification: ${target.title}`);
+  saveDB(db);
+  res.json({ success: true, message: 'Notification deleted' });
 });
 
 app.get('/api/reminders', requireAuth, (req, res) => {
@@ -1309,8 +1397,26 @@ app.get('/api/admin/stats', requireAdmin, async (req, res) => {
 
 app.get('/api/admin/users', requireAdmin, (req, res) => {
   const db = getDB();
-  const safeUsers = db.users.map(formatUserResponse);
+  const safeUsers = db.users.map((u) => ({
+    ...formatUserResponse(u),
+    joinDate: u.joinDate || '2026',
+    createdAt: u.createdAt || null
+  }));
   res.json({ success: true, count: safeUsers.length, users: safeUsers });
+});
+
+app.put('/api/admin/users/:id/status', requireAdmin, (req, res) => {
+  const db = getDB();
+  const idx = db.users.findIndex((u) => u.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'User not found' });
+  if (db.users[idx].role === 'admin') {
+    return res.status(400).json({ error: 'Cannot deactivate primary platform administrator account' });
+  }
+  const nextActive = typeof req.body.isActive === 'boolean' ? req.body.isActive : !(db.users[idx].isActive !== false);
+  db.users[idx].isActive = nextActive;
+  logAdminActivity(db, req.authUser.email, 'UPDATE', 'student', req.params.id, `${nextActive ? 'Activated' : 'Suspended'} student account: ${db.users[idx].email}`);
+  saveDB(db);
+  res.json({ success: true, user: formatUserResponse(db.users[idx]) });
 });
 
 app.delete('/api/admin/users/:id', requireAdmin, (req, res) => {
@@ -1325,9 +1431,142 @@ app.delete('/api/admin/users/:id', requireAdmin, (req, res) => {
   db.applications = db.applications.filter((a) => a.userId !== req.params.id);
   delete db.savedCareers[req.params.id];
   delete db.savedOpportunities[req.params.id];
+  logAdminActivity(db, req.authUser.email, 'DELETE', 'student', req.params.id, `Removed student account: ${user.email}`);
   saveDB(db);
 
   res.json({ success: true, message: 'User and all associated data deleted successfully' });
+});
+
+app.get('/api/admin/activity-logs', requireAdmin, (req, res) => {
+  const db = getDB();
+  res.json({ success: true, logs: db.adminActivityLogs || [] });
+});
+
+// -----------------------------------------------------------------------------
+// 14. PUBLIC WEBSITE CMS, APP DOWNLOAD VERSIONS & CONTACT MESSAGES
+// -----------------------------------------------------------------------------
+app.get('/api/website/content', (req, res) => {
+  const db = getDB();
+  res.json({ success: true, content: db.websiteContent });
+});
+
+app.put('/api/website/content', requireAdmin, (req, res) => {
+  const db = getDB();
+  db.websiteContent = {
+    ...db.websiteContent,
+    ...req.body,
+    id: 'main',
+    updated_at: new Date().toISOString()
+  };
+  logAdminActivity(db, req.authUser.email, 'UPDATE', 'website_content', 'main', 'Updated public website CMS content');
+  saveDB(db);
+  res.json({ success: true, content: db.websiteContent });
+});
+
+app.get('/api/app-versions', (req, res) => {
+  const db = getDB();
+  const versions = db.appVersions || [];
+  const current = versions.find((v) => v.is_current) || versions[0] || null;
+  res.json({ success: true, current, versions });
+});
+
+app.post('/api/app-versions', requireAdmin, (req, res) => {
+  const db = getDB();
+  const apkUrl = sanitizeOfficialUrl(req.body.apk_url);
+  if (!apkUrl) {
+    return res.status(400).json({ error: 'A valid https:// APK download URL is required.' });
+  }
+  const makeCurrent = req.body.is_current !== false;
+  if (makeCurrent) {
+    (db.appVersions || []).forEach((v) => {
+      v.is_current = false;
+    });
+  }
+  const entry = {
+    id: `ver_${Date.now()}`,
+    version: String(req.body.version || 'v1.0.20').trim(),
+    apk_url: apkUrl,
+    storage_path: String(req.body.storage_path || ''),
+    release_notes: String(req.body.release_notes || ''),
+    file_size: String(req.body.file_size || '4.2 MB'),
+    min_android_version: String(req.body.min_android_version || 'Android 7.0 (API 24)+'),
+    release_date: req.body.release_date || new Date().toISOString().split('T')[0],
+    is_download_enabled: req.body.is_download_enabled !== false,
+    is_current: makeCurrent,
+    created_at: new Date().toISOString()
+  };
+  db.appVersions = [entry, ...(db.appVersions || [])];
+  logAdminActivity(db, req.authUser.email, 'PUBLISH', 'app_version', entry.version, `Published Android APK ${entry.version}`);
+  saveDB(db);
+  res.status(201).json({ success: true, version: entry, current: entry });
+});
+
+app.put('/api/app-versions/:id', requireAdmin, (req, res) => {
+  const db = getDB();
+  const versions = db.appVersions || [];
+  const idx = versions.findIndex((v) => v.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'Version not found' });
+  const updates = { ...req.body };
+  if (updates.apk_url) {
+    const clean = sanitizeOfficialUrl(updates.apk_url);
+    if (!clean) return res.status(400).json({ error: 'Invalid APK URL' });
+    updates.apk_url = clean;
+  }
+  if (updates.is_current === true) {
+    versions.forEach((v) => {
+      v.is_current = false;
+    });
+  }
+  versions[idx] = { ...versions[idx], ...updates, updated_at: new Date().toISOString() };
+  logAdminActivity(db, req.authUser.email, 'UPDATE', 'app_version', versions[idx].version, `Updated APK download settings for ${versions[idx].version}`);
+  saveDB(db);
+  res.json({ success: true, version: versions[idx] });
+});
+
+app.post('/api/contact', (req, res) => {
+  const { name, email, subject, message } = req.body;
+  if (!name || !email || !message) {
+    return res.status(400).json({ error: 'Name, email, and message are required.' });
+  }
+  const cleanEmail = String(email).trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return res.status(400).json({ error: 'Please provide a valid email address.' });
+  }
+  const db = getDB();
+  const entry = {
+    id: `msg_${Date.now()}`,
+    name: String(name).trim().slice(0, 100),
+    email: cleanEmail,
+    subject: String(subject || 'General Inquiry').trim().slice(0, 150),
+    message: String(message).trim().slice(0, 2000),
+    status: 'Unread',
+    created_at: new Date().toISOString()
+  };
+  db.contactMessages = [entry, ...(db.contactMessages || [])];
+  saveDB(db);
+  res.status(201).json({ success: true, message: 'Thank you! Your inquiry has been received.', contact: entry });
+});
+
+app.get('/api/contact', requireAdmin, (req, res) => {
+  const db = getDB();
+  res.json({ success: true, messages: db.contactMessages || [] });
+});
+
+app.put('/api/contact/:id', requireAdmin, (req, res) => {
+  const db = getDB();
+  const msgs = db.contactMessages || [];
+  const idx = msgs.findIndex((m) => m.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'Message not found' });
+  msgs[idx] = { ...msgs[idx], status: req.body.status || 'Reviewed' };
+  saveDB(db);
+  res.json({ success: true, contact: msgs[idx] });
+});
+
+app.delete('/api/contact/:id', requireAdmin, (req, res) => {
+  const db = getDB();
+  db.contactMessages = (db.contactMessages || []).filter((m) => m.id !== req.params.id);
+  saveDB(db);
+  res.json({ success: true, message: 'Message deleted' });
 });
 
 // Production Static Serving

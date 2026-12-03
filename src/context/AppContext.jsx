@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import confetti from 'canvas-confetti';
 import { api } from '../services/api';
+import { supabase } from '../utils/supabase';
 import {
   INITIAL_USER,
   CAREERS_DATA,
@@ -140,7 +141,7 @@ export const AppProvider = ({ children }) => {
   // Global Search State
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Sync live backend catalog & notifications when online
+  // Sync live backend catalog & notifications when online + listen to Supabase Realtime
   useEffect(() => {
     let active = true;
     const syncPortalData = async () => {
@@ -153,16 +154,28 @@ export const AppProvider = ({ children }) => {
         api.getNotifications()
       ]);
       if (!active) return;
-      if (cRes?.careers?.length) setCareers(cRes.careers);
-      if (coRes?.courses?.length) setCourses(coRes.courses);
-      if (sRes?.scholarships?.length) setScholarships(sRes.scholarships);
-      if (jRes?.jobs?.length) setJobs(jRes.jobs);
-      if (iRes?.internships?.length) setInternships(iRes.internships);
-      if (nRes?.notifications?.length) setNotifications(nRes.notifications);
+      if (cRes?.success && Array.isArray(cRes.careers)) setCareers(cRes.careers);
+      if (coRes?.success && Array.isArray(coRes.courses)) setCourses(coRes.courses);
+      if (sRes?.success && Array.isArray(sRes.scholarships)) setScholarships(sRes.scholarships);
+      if (jRes?.success && Array.isArray(jRes.jobs)) setJobs(jRes.jobs);
+      if (iRes?.success && Array.isArray(iRes.internships)) setInternships(iRes.internships);
+      if (nRes?.success && Array.isArray(nRes.notifications)) setNotifications(nRes.notifications);
     };
     syncPortalData();
+
+    const channel = supabase
+      .channel('mobile-live-sync')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'careers' }, syncPortalData)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'courses' }, syncPortalData)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'scholarships' }, syncPortalData)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'internships' }, syncPortalData)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'placements' }, syncPortalData)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, syncPortalData)
+      .subscribe();
+
     return () => {
       active = false;
+      supabase.removeChannel(channel);
     };
   }, [isAuthenticated]);
 
