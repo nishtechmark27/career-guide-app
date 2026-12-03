@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import PublicWebsite from './pages/PublicWebsite';
 import AdminLogin from './pages/AdminLogin';
 import AdminDashboard from './pages/AdminDashboard';
-import { portalService, DEFAULT_WEBSITE_CONTENT } from './services/portalService';
+import { portalService, DEFAULT_WEBSITE_CONTENT, DEFAULT_APP_VERSION } from './services/portalService';
 
 const EMPTY_CATALOG = {
   jobs: [],
@@ -12,8 +12,8 @@ const EMPTY_CATALOG = {
   careers: [],
   notifications: [],
   websiteContent: DEFAULT_WEBSITE_CONTENT,
-  currentAppVersion: null,
-  appVersions: [],
+  currentAppVersion: DEFAULT_APP_VERSION,
+  appVersions: [DEFAULT_APP_VERSION],
   supabaseConnected: false
 };
 
@@ -58,7 +58,8 @@ export default function App() {
         ...data,
         websiteContent: data.websiteContent
           ? { ...DEFAULT_WEBSITE_CONTENT, ...data.websiteContent }
-          : prev.websiteContent || DEFAULT_WEBSITE_CONTENT
+          : prev.websiteContent || DEFAULT_WEBSITE_CONTENT,
+        currentAppVersion: data.currentAppVersion || prev.currentAppVersion || DEFAULT_APP_VERSION
       }));
     } catch (err) {
       console.error('Failed to load portal catalog:', err);

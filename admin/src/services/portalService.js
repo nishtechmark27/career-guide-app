@@ -2,6 +2,21 @@ import { supabase } from '../utils/supabase';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
+// Supabase PostgrestFilterBuilder implements .then() (not .catch()), so wrap safely as a real Promise
+const safeSb = (queryOrPromise) => Promise.resolve(queryOrPromise).catch(() => ({ data: null, error: true }));
+
+export const DEFAULT_APP_VERSION = {
+  version: 'v1.0.19',
+  apk_url: 'https://github.com/nishtechmark27/career-guide-app/releases/download/v1.0.19/CareerGuide-v1.0.apk',
+  ios_url: '',
+  release_notes: 'Latest release with mandatory OTP verification and official portals.',
+  file_size: '4.23 MB',
+  min_android_version: 'Android 7.0 (API 24)+',
+  release_date: '2026-12-01',
+  is_download_enabled: true,
+  is_current: true
+};
+
 const getAdminToken = () => localStorage.getItem('cg_admin_token') || '';
 
 const apiRequest = async (path, options = {}) => {
@@ -89,14 +104,14 @@ export const portalService = {
 
     // Also inspect live Supabase tables so direct Supabase edits reflect automatically
     const [sbJobs, sbInterns, sbSchols, sbCourses, sbCareers, sbNotifs, sbCms, sbVers] = await Promise.all([
-      supabase.from('placements').select('*').catch(() => ({ data: null })),
-      supabase.from('internships').select('*').catch(() => ({ data: null })),
-      supabase.from('scholarships').select('*').catch(() => ({ data: null })),
-      supabase.from('courses').select('*').catch(() => ({ data: null })),
-      supabase.from('careers').select('*').catch(() => ({ data: null })),
-      supabase.from('notifications').select('*').catch(() => ({ data: null })),
-      supabase.from('website_content').select('*').eq('id', 'main').maybeSingle().catch(() => ({ data: null })),
-      supabase.from('app_versions').select('*').order('created_at', { ascending: false }).catch(() => ({ data: null }))
+      safeSb(supabase.from('placements').select('*')),
+      safeSb(supabase.from('internships').select('*')),
+      safeSb(supabase.from('scholarships').select('*')),
+      safeSb(supabase.from('courses').select('*')),
+      safeSb(supabase.from('careers').select('*')),
+      safeSb(supabase.from('notifications').select('*')),
+      safeSb(supabase.from('website_content').select('*').eq('id', 'main').maybeSingle()),
+      safeSb(supabase.from('app_versions').select('*').order('created_at', { ascending: false }))
     ]);
 
     const mergeList = (apiList, sbList, idField) => {
@@ -114,16 +129,8 @@ export const portalService = {
     const currentVersion =
       apiVers?.current ||
       (sbVers?.data || []).find((v) => v.is_current) ||
-      sbVers?.data?.[0] || {
-        version: 'v1.0.19',
-        apk_url: 'https://github.com/nishtechmark27/career-guide-app/releases/download/v1.0.19/CareerGuide-v1.0.apk',
-        release_notes: 'Latest release with mandatory OTP verification and official portals.',
-        file_size: '4.23 MB',
-        min_android_version: 'Android 7.0 (API 24)+',
-        release_date: '2026-12-01',
-        is_download_enabled: true,
-        is_current: true
-      };
+      sbVers?.data?.[0] ||
+      DEFAULT_APP_VERSION;
 
     return {
       jobs: mergeList(apiJobs?.jobs, sbJobs?.data, 'job_id'),
@@ -177,7 +184,7 @@ export const portalService = {
   // Public contact message submission
   async submitContactMessage(payload) {
     // Save to both Supabase & Express Backend cleanly
-    await supabase.from('contact_messages').insert([payload]).catch(() => null);
+    await safeSb(supabase.from('contact_messages').insert([payload]));
     return apiRequest('/api/contact', {
       method: 'POST',
       body: JSON.stringify(payload)
@@ -306,7 +313,7 @@ export const portalService = {
           description: item.roleOverview || '',
           is_published: item.isPublished !== false
         };
-        await supabase.from(sbTable).upsert(row, { onConflict: 'job_id' }).catch(() => null);
+        await safeSb(supabase.from(sbTable).upsert(row, { onConflict: 'job_id' }));
       } else if (entityType === 'internship') {
         const row = {
           internship_id: res.internship?.id || item.id,
@@ -322,7 +329,7 @@ export const portalService = {
           official_url: item.officialUrl,
           is_published: item.isPublished !== false
         };
-        await supabase.from(sbTable).upsert(row, { onConflict: 'internship_id' }).catch(() => null);
+        await safeSb(supabase.from(sbTable).upsert(row, { onConflict: 'internship_id' }));
       } else if (entityType === 'scholarship') {
         const row = {
           scholarship_id: res.scholarship?.id || item.id,
@@ -335,7 +342,7 @@ export const portalService = {
           official_url: item.officialUrl,
           is_published: item.isPublished !== false
         };
-        await supabase.from(sbTable).upsert(row, { onConflict: 'scholarship_id' }).catch(() => null);
+        await safeSb(supabase.from(sbTable).upsert(row, { onConflict: 'scholarship_id' }));
       } else if (entityType === 'course') {
         const row = {
           course_id: res.course?.id || item.id,
@@ -351,7 +358,7 @@ export const portalService = {
           official_url: item.officialUrl,
           is_published: item.isPublished !== false
         };
-        await supabase.from(sbTable).upsert(row, { onConflict: 'course_id' }).catch(() => null);
+        await safeSb(supabase.from(sbTable).upsert(row, { onConflict: 'course_id' }));
       } else if (entityType === 'career') {
         const row = {
           career_id: res.career?.id || item.id,
@@ -363,12 +370,13 @@ export const portalService = {
           match_score: Number(item.matchPercent) || 85,
           is_published: item.isPublished !== false
         };
-        await supabase.from(sbTable).upsert(row, { onConflict: 'career_id' }).catch(() => null);
+        await safeSb(supabase.from(sbTable).upsert(row, { onConflict: 'career_id' }));
       } else if (entityType === 'notification') {
-        await supabase
-          .from(sbTable)
-          .insert([{ title: item.title, message: item.subtitle, type: item.badge || 'Announcement', is_published: item.isPublished !== false }])
-          .catch(() => null);
+        await safeSb(
+          supabase
+            .from(sbTable)
+            .insert([{ title: item.title, message: item.subtitle, type: item.badge || 'Announcement', is_published: item.isPublished !== false }])
+        );
       }
     }
 
@@ -389,7 +397,7 @@ export const portalService = {
   },
 
   async updateWebsiteContent(content) {
-    await supabase.from('website_content').upsert({ ...content, id: 'main' }).catch(() => null);
+    await safeSb(supabase.from('website_content').upsert({ ...content, id: 'main' }));
     return apiRequest('/api/website/content', {
       method: 'PUT',
       body: JSON.stringify(content)
@@ -413,7 +421,7 @@ export const portalService = {
   },
 
   async publishAppVersion(payload) {
-    await supabase.from('app_versions').insert([payload]).catch(() => null);
+    await safeSb(supabase.from('app_versions').insert([payload]));
     return apiRequest('/api/app-versions', {
       method: 'POST',
       body: JSON.stringify(payload)
