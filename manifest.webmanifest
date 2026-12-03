@@ -1,0 +1,18 @@
+{
+  "name": "Career Guide — Student Career Guidance Portal",
+  "short_name": "Career Guide",
+  "description": "AI-powered student career guidance app with aptitude assessments, career roadmaps, courses, scholarships, internships, and jobs.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#2563eb",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
