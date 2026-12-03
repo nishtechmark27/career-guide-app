@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import confetti from 'canvas-confetti';
+import { api } from '../services/api';
 import {
   INITIAL_USER,
   CAREERS_DATA,
@@ -14,6 +15,53 @@ import {
 
 const AppContext = createContext(null);
 
+/**
+ * Compute personalized AI career recommendations using student profile & aptitude traits
+ */
+const scoreCareersForUser = (careersList, user, traitTotals = {}) => {
+  const userTokens = [
+    ...(Array.isArray(user?.skills) ? user.skills : []),
+    ...(Array.isArray(user?.interests) ? user.interests : []),
+    user?.targetCareer || '',
+    user?.stream || '',
+    user?.educationLevel || ''
+  ]
+    .join(' ')
+    .toLowerCase();
+
+  return careersList
+    .map((career) => {
+      const traitScore = (traitTotals[career.id] || 0) * 6;
+      const keySkills = career.overview?.keySkills || [];
+      const skillMatches = keySkills.filter((sk) =>
+        userTokens.includes(sk.toLowerCase().split(/[ /\-]+/)[0])
+      );
+      const targetMatch =
+        user?.targetCareer && career.title.toLowerCase().includes(user.targetCareer.toLowerCase()) ? 8 : 0;
+      const categoryMatch = userTokens.includes((career.category || '').toLowerCase()) ? 5 : 0;
+
+      const base = Math.max(58, Math.min(76, Math.round((career.matchPercent || 72) * 0.78)));
+      const matchPercent = Math.min(
+        98,
+        Math.max(58, base + traitScore + skillMatches.length * 4 + targetMatch + categoryMatch)
+      );
+
+      let matchReason = `${career.demand} · ${career.salaryRange}`;
+      if (skillMatches.length > 0) {
+        matchReason = `Matches your skills: ${skillMatches.slice(0, 2).join(', ')}`;
+      } else if (traitScore > 0) {
+        matchReason = `Aligned with your assessment strengths in ${career.category}`;
+      }
+
+      return {
+        ...career,
+        matchPercent,
+        matchReason
+      };
+    })
+    .sort((a, b) => b.matchPercent - a.matchPercent);
+};
+
 export const AppProvider = ({ children }) => {
   // Theme & Viewport Frame State
   const [theme, setTheme] = useState(() => localStorage.getItem('cg_theme') || 'light');
@@ -25,15 +73,24 @@ export const AppProvider = ({ children }) => {
     return saved ? JSON.parse(saved) : INITIAL_USER;
   });
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
-    return localStorage.getItem('cg_auth') === 'true';
+    return localStorage.getItem('cg_auth') === 'true' && Boolean(localStorage.getItem('cg_token'));
   });
-  const [pendingAuth, setPendingAuth] = useState(null); // { purpose: 'login' | 'registration', email, ... }
+  const [pendingAuth, setPendingAuth] = useState(null);
 
   // Navigation Stack
   const [currentScreen, setCurrentScreen] = useState(() => {
-    return localStorage.getItem('cg_auth') === 'true' ? 'dashboard' : 'splash';
+    return localStorage.getItem('cg_auth') === 'true' && localStorage.getItem('cg_token')
+      ? 'dashboard'
+      : 'splash';
   });
   const [historyStack, setHistoryStack] = useState(['dashboard']);
+
+  // Live Catalog State (Backend-synced with verified mockData fallback)
+  const [careers, setCareers] = useState(CAREERS_DATA);
+  const [courses, setCourses] = useState(COURSES_DATA);
+  const [scholarships, setScholarships] = useState(SCHOLARSHIPS_DATA);
+  const [jobs, setJobs] = useState(JOBS_DATA);
+  const [internships, setInternships] = useState(INTERNSHIPS_DATA);
 
   // Selected Entities
   const [selectedCareer, setSelectedCareer] = useState(CAREERS_DATA[0]);
@@ -41,10 +98,15 @@ export const AppProvider = ({ children }) => {
   const [selectedOpportunity, setSelectedOpportunity] = useState(COURSES_DATA[0]);
   const [selectedTest, setSelectedTest] = useState(APTITUDE_TESTS[0]);
 
-  // Roadmap State (with user-toggled progression)
-  const [roadmapSteps, setRoadmapSteps] = useState(() => {
-    const saved = localStorage.getItem('cg_roadmap_aiml');
-    return saved ? JSON.parse(saved) : ROADMAPS['ai-ml-engineer'].steps;
+  // Multi-career Roadmap State (with user-toggled progression)
+  const [roadmapsMap, setRoadmapsMap] = useState(() => {
+    const saved = localStorage.getItem('cg_roadmaps_map');
+    if (saved) return JSON.parse(saved);
+    const initial = {};
+    Object.keys(ROADMAPS).forEach((k) => {
+      initial[k] = ROADMAPS[k].steps;
+    });
+    return initial;
   });
 
   // Saved Bookmarks
@@ -54,7 +116,7 @@ export const AppProvider = ({ children }) => {
   });
   const [savedOpportunities, setSavedOpportunities] = useState(() => {
     const saved = localStorage.getItem('cg_saved_opps');
-    return saved ? JSON.parse(saved) : ['ml-basics', 'stem-merit-award'];
+    return saved ? JSON.parse(saved) : ['course-ml-specialization', 'aicte-pragati'];
   });
 
   // Notifications State
@@ -63,13 +125,46 @@ export const AppProvider = ({ children }) => {
     return saved ? JSON.parse(saved) : INITIAL_NOTIFICATIONS;
   });
 
-  // Quiz Engine State
+  // Quiz Engine & AI Trait Totals State
   const [quizIndex, setQuizIndex] = useState(0);
   const [quizAnswers, setQuizAnswers] = useState({});
-  const [quizResult, setQuizResult] = useState(null);
+  const [traitTotals, setTraitTotals] = useState(() => {
+    const saved = localStorage.getItem('cg_trait_totals');
+    return saved ? JSON.parse(saved) : {};
+  });
+  const [quizResult, setQuizResult] = useState(() => {
+    const saved = localStorage.getItem('cg_quiz_result');
+    return saved ? JSON.parse(saved) : null;
+  });
 
   // Global Search State
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Sync live backend catalog & notifications when online
+  useEffect(() => {
+    let active = true;
+    const syncPortalData = async () => {
+      const [cRes, coRes, sRes, jRes, iRes, nRes] = await Promise.all([
+        api.getCareers(),
+        api.getCourses(),
+        api.getScholarships(),
+        api.getJobs(),
+        api.getInternships(),
+        api.getNotifications()
+      ]);
+      if (!active) return;
+      if (cRes?.careers?.length) setCareers(cRes.careers);
+      if (coRes?.courses?.length) setCourses(coRes.courses);
+      if (sRes?.scholarships?.length) setScholarships(sRes.scholarships);
+      if (jRes?.jobs?.length) setJobs(jRes.jobs);
+      if (iRes?.internships?.length) setInternships(iRes.internships);
+      if (nRes?.notifications?.length) setNotifications(nRes.notifications);
+    };
+    syncPortalData();
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated]);
 
   // Persist Theme & View Mode
   useEffect(() => {
@@ -89,8 +184,8 @@ export const AppProvider = ({ children }) => {
 
   // Persist Roadmaps
   useEffect(() => {
-    localStorage.setItem('cg_roadmap_aiml', JSON.stringify(roadmapSteps));
-  }, [roadmapSteps]);
+    localStorage.setItem('cg_roadmaps_map', JSON.stringify(roadmapsMap));
+  }, [roadmapsMap]);
 
   // Persist Bookmarks
   useEffect(() => {
@@ -101,14 +196,21 @@ export const AppProvider = ({ children }) => {
     localStorage.setItem('cg_saved_opps', JSON.stringify(savedOpportunities));
   }, [savedOpportunities]);
 
-  // Persist Notifications
+  // Persist Notifications & AI traits
   useEffect(() => {
     localStorage.setItem('cg_notifications', JSON.stringify(notifications));
   }, [notifications]);
 
+  useEffect(() => {
+    localStorage.setItem('cg_trait_totals', JSON.stringify(traitTotals));
+  }, [traitTotals]);
+
+  useEffect(() => {
+    if (quizResult) localStorage.setItem('cg_quiz_result', JSON.stringify(quizResult));
+  }, [quizResult]);
+
   // Navigation Handlers
   const navigate = (screenName, payload = null) => {
-    // Protected routes: users cannot access dashboard or portal features without completing OTP verification
     const publicScreens = ['splash', 'login', 'register', 'forgot-password', 'otp-verify'];
     let targetScreen = screenName;
     if (!isAuthenticated && !publicScreens.includes(screenName)) {
@@ -124,7 +226,7 @@ export const AppProvider = ({ children }) => {
       setQuizAnswers({});
     }
 
-    setHistoryStack(prev => [...prev, targetScreen]);
+    setHistoryStack((prev) => [...prev, targetScreen]);
     setCurrentScreen(targetScreen);
   };
 
@@ -143,7 +245,7 @@ export const AppProvider = ({ children }) => {
   // Auth Operations
   const completeAuth = (userData, token) => {
     if (token) localStorage.setItem('cg_token', token);
-    setUser(userData);
+    if (userData) setUser(userData);
     setIsAuthenticated(true);
     navigate('dashboard');
   };
@@ -157,91 +259,124 @@ export const AppProvider = ({ children }) => {
 
   // Bookmark Toggles
   const toggleSaveCareer = (careerId) => {
-    setSavedCareers(prev => 
-      prev.includes(careerId) 
-        ? prev.filter(id => id !== careerId) 
-        : [...prev, careerId]
+    setSavedCareers((prev) =>
+      prev.includes(careerId) ? prev.filter((id) => id !== careerId) : [...prev, careerId]
     );
+    api.toggleBookmarkCareer(careerId);
   };
 
   const toggleSaveOpportunity = (oppId) => {
-    setSavedOpportunities(prev => 
-      prev.includes(oppId) 
-        ? prev.filter(id => id !== oppId) 
-        : [...prev, oppId]
+    setSavedOpportunities((prev) =>
+      prev.includes(oppId) ? prev.filter((id) => id !== oppId) : [...prev, oppId]
     );
+    api.toggleBookmarkOpportunity(oppId);
   };
 
-  // Roadmap Step Progression
+  // Current career roadmap steps
+  const activeCareerId = selectedCareer?.overview?.roadmapId || selectedCareer?.id || 'ai-ml-engineer';
+  const roadmapSteps =
+    roadmapsMap[activeCareerId] || ROADMAPS[activeCareerId]?.steps || ROADMAPS['ai-ml-engineer'].steps;
+
   const toggleStepDone = (stepId) => {
-    setRoadmapSteps(prev => 
-      prev.map(step => {
+    setRoadmapsMap((prev) => {
+      const currentList = prev[activeCareerId] || ROADMAPS[activeCareerId]?.steps || ROADMAPS['ai-ml-engineer'].steps;
+      const updated = currentList.map((step) => {
         if (step.id === stepId) {
           const nextStatus = step.status === 'done' ? 'pending' : 'done';
           return { ...step, status: nextStatus };
         }
         return step;
-      })
-    );
+      });
+      return { ...prev, [activeCareerId]: updated };
+    });
   };
 
-  // Quiz Answer Selection & Completion
+  // Quiz Answer Selection & Real AI Recommendation Scoring
   const selectQuizAnswer = (questionId, optionIndex) => {
-    setQuizAnswers(prev => ({
+    setQuizAnswers((prev) => ({
       ...prev,
       [questionId]: optionIndex
     }));
   };
 
-  const submitQuiz = () => {
-    // Generate results
-    const results = [
-      { careerTitle: "AI/ML Engineer", matchPercent: 92, careerId: "ai-ml-engineer" },
-      { careerTitle: "Data Analyst", matchPercent: 86, careerId: "data-analyst" },
-      { careerTitle: "Software Developer", matchPercent: 71, careerId: "ai-ml-engineer" }
-    ];
-    setQuizResult(results);
+  const submitQuiz = async () => {
+    const questions = selectedTest?.questions || [];
+    const computedTraits = {};
 
-    // Trigger celebration confetti
+    questions.forEach((q) => {
+      const selectedIdx = quizAnswers[q.id];
+      if (selectedIdx !== undefined && q.options?.[selectedIdx]?.traits) {
+        Object.entries(q.options[selectedIdx].traits).forEach(([careerKey, pts]) => {
+          computedTraits[careerKey] = (computedTraits[careerKey] || 0) + pts;
+        });
+      }
+    });
+
+    setTraitTotals(computedTraits);
+    const ranked = scoreCareersForUser(careers, user, computedTraits).slice(0, 3);
+    const formattedResults = ranked.map((c) => ({
+      careerTitle: c.title,
+      matchPercent: c.matchPercent,
+      careerId: c.id,
+      summary: c.matchReason
+    }));
+
+    setQuizResult(formattedResults);
+
+    // Sync with backend aptitude evaluation if online
+    api.evaluateAptitude(quizAnswers, computedTraits).then((res) => {
+      if (res?.results?.length) {
+        setQuizResult(res.results);
+      }
+    });
+
     try {
       confetti({
         particleCount: 80,
         spread: 70,
         origin: { y: 0.6 }
       });
-    } catch (e) {
+    } catch {
       // safe fallback
     }
 
     navigate('test-result');
   };
 
+  // Dynamically computed personalized AI career recommendations
+  const recommendedCareers = useMemo(
+    () => scoreCareersForUser(careers, user, traitTotals),
+    [careers, user, traitTotals]
+  );
+
   // Notification Operations
   const markNotificationRead = (notifId) => {
-    setNotifications(prev => 
-      prev.map(n => n.id === notifId ? { ...n, read: true } : n)
-    );
+    setNotifications((prev) => prev.map((n) => (n.id === notifId ? { ...n, read: true } : n)));
+    api.markNotificationRead(notifId);
   };
 
   const markAllNotificationsRead = () => {
-    setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    api.markAllNotificationsRead();
   };
 
-  const unreadNotificationCount = notifications.filter(n => !n.read).length;
+  const unreadNotificationCount = notifications.filter((n) => !n.read).length;
 
   // Roadmap Calculated Progress
-  const completedStepsCount = roadmapSteps.filter(s => s.status === 'done').length;
-  const roadmapProgressPercent = Math.round((completedStepsCount / roadmapSteps.length) * 100);
+  const completedStepsCount = roadmapSteps.filter((s) => s.status === 'done').length;
+  const roadmapProgressPercent = roadmapSteps.length
+    ? Math.round((completedStepsCount / roadmapSteps.length) * 100)
+    : 0;
 
   return (
     <AppContext.Provider
       value={{
         theme,
         setTheme,
-        toggleTheme: () => setTheme(prev => prev === 'light' ? 'dark' : 'light'),
+        toggleTheme: () => setTheme((prev) => (prev === 'light' ? 'dark' : 'light')),
         viewMode,
         setViewMode,
-        toggleViewMode: () => setViewMode(prev => prev === 'phone' ? 'fluid' : 'phone'),
+        toggleViewMode: () => setViewMode((prev) => (prev === 'phone' ? 'fluid' : 'phone')),
         user,
         setUser,
         isAuthenticated,
@@ -253,6 +388,12 @@ export const AppProvider = ({ children }) => {
         setCurrentScreen,
         navigate,
         goBack,
+        careers,
+        courses,
+        scholarships,
+        jobs,
+        internships,
+        recommendedCareers,
         selectedCareer,
         setSelectedCareer,
         activeOpportunityTab,
@@ -289,7 +430,7 @@ export const AppProvider = ({ children }) => {
 };
 
 export const useApp = () => {
-  const context = useContext(AppContext);
-  if (!context) throw new Error("useApp must be used within AppProvider");
-  return context;
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used within AppProvider');
+  return ctx;
 };

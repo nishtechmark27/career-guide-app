@@ -125,8 +125,9 @@ export const LoginScreen = () => {
           alignItems: 'center',
           gap: '6px',
           fontSize: '12px',
-          color: '#64748B',
-          background: '#F8FAFC',
+          color: 'var(--text-muted)',
+          background: 'var(--bg-surface)',
+          border: '1px solid var(--border-color)',
           padding: '8px 12px',
           borderRadius: '8px'
         }}>

@@ -45,7 +45,11 @@ export const BottomNav = () => {
               <Icon size={22} color={active ? 'var(--primary)' : 'var(--text-muted)'} />
               {active && <span className="active-dot" />}
             </div>
-            {item.badge && <span className="nav-badge" title="Unread updates" />}
+            {item.badge && (
+              <span className="nav-badge-count" title={`${unreadNotificationCount} unread notifications`}>
+                {unreadNotificationCount > 9 ? '9+' : unreadNotificationCount}
+              </span>
+            )}
           </button>
         );
       })}

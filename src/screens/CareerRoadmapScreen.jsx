@@ -19,7 +19,7 @@ export const CareerRoadmapScreen = () => {
 
   return (
     <div style={{ position: 'relative', width: '100%', minHeight: '100%', display: 'flex', flexDirection: 'column' }}>
-      <div className="figma-content" style={{ paddingBottom: '75px' }}>
+      <div className="figma-content page-enter" style={{ paddingBottom: '82px' }}>
         
         {/* ‹ AI/ML Engineer */}
         <button id="roadmap-back" className="back-button-link" onClick={goBack}>

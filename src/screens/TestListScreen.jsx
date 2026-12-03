@@ -15,7 +15,7 @@ export const TestListScreen = () => {
 
   return (
     <div style={{ position: 'relative', width: '100%', minHeight: '100%', display: 'flex', flexDirection: 'column' }}>
-      <div className="figma-content" style={{ paddingBottom: '75px' }}>
+      <div className="figma-content page-enter" style={{ paddingBottom: '82px' }}>
         
         {/* Title & Subtitle */}
         <h1 className="title-dashboard">Aptitude tests</h1>

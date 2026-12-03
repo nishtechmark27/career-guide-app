@@ -596,10 +596,25 @@ const initialData = {
   ]
 };
 
+let cachedDB = null;
+
 export const getDB = () => {
+  if (cachedDB) {
+    // Prune expired OTP records in memory
+    if (Array.isArray(cachedDB.otpVerifications)) {
+      const now = Date.now();
+      cachedDB.otpVerifications = cachedDB.otpVerifications.filter(
+        (o) => new Date(o.expiresAt).getTime() > now
+      );
+    }
+    return cachedDB;
+  }
+
   if (!fs.existsSync(DB_PATH)) {
-    fs.writeFileSync(DB_PATH, JSON.stringify(initialData, null, 2), 'utf-8');
-    return initialData;
+    const seeded = { ...initialData, otpVerifications: [], aptitudeResults: [] };
+    fs.writeFileSync(DB_PATH, JSON.stringify(seeded, null, 2), 'utf-8');
+    cachedDB = seeded;
+    return cachedDB;
   }
   try {
     const raw = fs.readFileSync(DB_PATH, 'utf-8');
@@ -618,14 +633,28 @@ export const getDB = () => {
     parsed.reminders = parsed.reminders || initialData.reminders;
     parsed.feedbacks = parsed.feedbacks || initialData.feedbacks;
     parsed.notifications = parsed.notifications || initialData.notifications;
-    parsed.otpVerifications = parsed.otpVerifications || [];
+    const now = Date.now();
+    parsed.otpVerifications = (parsed.otpVerifications || []).filter(
+      (o) => new Date(o.expiresAt).getTime() > now
+    );
     parsed.aptitudeResults = parsed.aptitudeResults || [];
-    return parsed;
+    cachedDB = parsed;
+    return cachedDB;
   } catch (err) {
-    return { ...initialData, otpVerifications: [], aptitudeResults: [] };
+    cachedDB = { ...initialData, otpVerifications: [], aptitudeResults: [] };
+    return cachedDB;
   }
 };
 
 export const saveDB = (data) => {
-  fs.writeFileSync(DB_PATH, JSON.stringify(data, null, 2), 'utf-8');
+  if (Array.isArray(data.otpVerifications)) {
+    const now = Date.now();
+    data.otpVerifications = data.otpVerifications.filter(
+      (o) => new Date(o.expiresAt).getTime() > now
+    );
+  }
+  cachedDB = data;
+  const tmpPath = `${DB_PATH}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf-8');
+  fs.renameSync(tmpPath, DB_PATH);
 };

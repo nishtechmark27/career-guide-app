@@ -4,7 +4,7 @@
       "id": "usr_1",
       "name": "Student User",
       "email": "student@email.com",
-      "password": "password123",
+      "password": "$2b$10$SucAHes9cfU2FTA0Ih1HceiyyE4n1udwhfokojisey3uwaiATfq0u",
       "role": "student",
       "educationLevel": "Undergraduate (3rd Year, Computer Science)",
       "college": "National Institute of Technology",
@@ -797,18 +797,40 @@
       "targetId": "course-ml-specialization"
     }
   ],
-  "otpVerifications": [
+  "otpVerifications": [],
+  "aptitudeResults": [
     {
-      "id": "otp_1796304540966",
+      "id": "res_1796306405307",
       "userId": "usr_1",
-      "email": "student@email.com",
-      "hashedOtp": "8b15af2731776e5f2baf66ef8c2a0d6b9368bfb8f28111e19890f43b66fe2f99",
-      "purpose": "login",
-      "attempts": 1,
-      "isVerified": false,
-      "expiresAt": "2026-12-03T13:34:00.966Z",
-      "createdAt": "2026-12-03T13:29:00.966Z"
+      "testId": "career-fit-assessment",
+      "testName": "Career Fit & Aptitude Assessment",
+      "answers": {
+        "1": 1,
+        "2": 0
+      },
+      "score": 92,
+      "totalQuestions": 2,
+      "topMatches": [
+        {
+          "careerId": "ux-designer",
+          "careerTitle": "Product UX/UI Designer",
+          "matchPercent": 92,
+          "summary": "Strong alignment in Design (Figma, User Research, Wireframing) and Growing."
+        },
+        {
+          "careerId": "ai-ml-engineer",
+          "careerTitle": "AI/ML Engineer",
+          "matchPercent": 76,
+          "summary": "Strong alignment in Tech (Python, PyTorch / TensorFlow, Data Pipelines) and Very High Demand."
+        },
+        {
+          "careerId": "data-analyst",
+          "careerTitle": "Data Analyst",
+          "matchPercent": 71,
+          "summary": "Strong alignment in Tech (SQL, PowerBI / Tableau, Python / R) and Entry friendly."
+        }
+      ],
+      "completedAt": "2026-12-03T14:00:05.307Z"
     }
-  ],
-  "aptitudeResults": []
+  ]
 }

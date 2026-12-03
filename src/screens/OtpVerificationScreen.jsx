@@ -267,9 +267,9 @@ export const OtpVerificationScreen = ({
                 fontWeight: '700',
                 textAlign: 'center',
                 borderRadius: '10px',
-                border: digit ? '2px solid var(--primary)' : '1.5px solid #CBD5E1',
-                background: digit ? '#F8FAFC' : '#FFFFFF',
-                color: '#1E293B',
+                border: digit ? '2px solid var(--primary)' : '1.5px solid var(--border-color)',
+                background: digit ? 'var(--primary-subtle)' : 'var(--bg-surface)',
+                color: 'var(--text-dark)',
                 outline: 'none',
                 transition: 'all 0.15s ease'
               }}

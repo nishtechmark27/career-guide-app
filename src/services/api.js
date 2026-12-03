@@ -97,16 +97,99 @@ export const api = {
   },
 
   // Careers API
-  async getCareers(category = '', search = '') {
+  async getCareers(categoryOrFilters = {}, search = '') {
     try {
       const params = new URLSearchParams();
-      if (category && category !== 'All') params.append('category', category);
-      if (search) params.append('search', search);
+      if (typeof categoryOrFilters === 'string') {
+        if (categoryOrFilters && categoryOrFilters !== 'All') params.append('category', categoryOrFilters);
+        if (search) params.append('search', search);
+      } else if (categoryOrFilters && typeof categoryOrFilters === 'object') {
+        Object.entries(categoryOrFilters).forEach(([k, v]) => {
+          if (v && v !== 'All') params.append(k, v);
+        });
+      }
       const res = await fetch(`${API_BASE_URL}/api/careers?${params.toString()}`, { headers: getHeaders() });
       if (!res.ok) throw new Error('Fetch careers failed');
       return await res.json();
-    } catch (err) {
+    } catch {
       return null; // Signals context to use local seed data
+    }
+  },
+
+  // Aptitude Evaluate API
+  async evaluateAptitude(answers, traitTotals) {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/aptitude/evaluate`, {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({ answers, traitTotals })
+      });
+      if (!res.ok) throw new Error('Aptitude evaluation failed');
+      return await res.json();
+    } catch {
+      return null;
+    }
+  },
+
+  // Notifications API
+  async getNotifications() {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/notifications`, { headers: getHeaders() });
+      if (!res.ok) throw new Error('Notifications fetch failed');
+      return await res.json();
+    } catch {
+      return null;
+    }
+  },
+
+  async markNotificationRead(id) {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/notifications/${id}/read`, {
+        method: 'PUT',
+        headers: getHeaders()
+      });
+      return await res.json();
+    } catch {
+      return { success: true };
+    }
+  },
+
+  async markAllNotificationsRead() {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/notifications/read-all`, {
+        method: 'PUT',
+        headers: getHeaders()
+      });
+      return await res.json();
+    } catch {
+      return { success: true };
+    }
+  },
+
+  // Bookmarks API
+  async toggleBookmarkCareer(careerId) {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/bookmarks/career`, {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({ careerId })
+      });
+      return await res.json();
+    } catch {
+      return null;
+    }
+  },
+
+  async toggleBookmarkOpportunity(oppId) {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/bookmarks/opportunity`, {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({ oppId })
+      });
+      return await res.json();
+    } catch {
+      return null;
     }
   },
 
