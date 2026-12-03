@@ -25,8 +25,7 @@ android/app/build
 .idea
 .DS_Store
 
-# Local MongoDB data & environment
-server/data/
+# Environment files
 server/.env
 .env
 *.env

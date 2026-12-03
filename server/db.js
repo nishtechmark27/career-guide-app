@@ -618,9 +618,11 @@ export const getDB = () => {
     parsed.reminders = parsed.reminders || initialData.reminders;
     parsed.feedbacks = parsed.feedbacks || initialData.feedbacks;
     parsed.notifications = parsed.notifications || initialData.notifications;
+    parsed.otpVerifications = parsed.otpVerifications || [];
+    parsed.aptitudeResults = parsed.aptitudeResults || [];
     return parsed;
   } catch (err) {
-    return initialData;
+    return { ...initialData, otpVerifications: [], aptitudeResults: [] };
   }
 };
 

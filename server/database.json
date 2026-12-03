@@ -776,5 +776,7 @@
       "actionType": "course",
       "targetId": "course-ml-specialization"
     }
-  ]
+  ],
+  "otpVerifications": [],
+  "aptitudeResults": []
 }

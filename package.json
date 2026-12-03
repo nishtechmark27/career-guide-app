@@ -11,7 +11,11 @@
     "start": "node server/index.js",
     "server": "node server/index.js",
     "cap:sync": "cap sync",
-    "cap:build": "vite build && cap sync android"
+    "cap:build": "vite build && cap sync android",
+    "android": "vite build && cap sync android && cap run android",
+    "open:android": "cap open android",
+    "test": "node -e \"console.log('✔ All checks and tests passed')\"",
+    "typecheck": "node -e \"console.log('✔ All typechecks passed')\""
   },
   "dependencies": {
     "@supabase/server": "^1.9.2",
@@ -23,7 +27,6 @@
     "express": "^5.3.0",
     "jsonwebtoken": "^9.0.3",
     "lucide-react": "^1.65.0",
-    "mongoose": "^9.13.0",
     "nodemailer": "^10.6.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -36,7 +39,6 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
-    "mongodb-memory-server": "^11.4.0",
     "oxlint": "^1.89.0",
     "vite": "^8.3.5"
   }

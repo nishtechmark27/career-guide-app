@@ -26,66 +26,47 @@ export const api = {
   // MANDATORY OTP AUTHENTICATION API
   // =========================================================================
 
+  // Helper for OTP fetch calls with clear connection error reporting
+  async _postAuth(endpoint, payload, fallbackError) {
+    let res;
+    try {
+      res = await fetch(`${API_BASE_URL}${endpoint}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+    } catch (err) {
+      throw new Error(`Unable to reach backend server (${API_BASE_URL}). Please ensure the backend server is running.`);
+    }
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || fallbackError);
+    if (data.token) localStorage.setItem('cg_token', data.token);
+    return data;
+  },
+
   // Step 1 of Login: validate credentials & request OTP
   async requestLoginOtp(email, password) {
-    const res = await fetch(`${API_BASE_URL}/api/auth/login/request-otp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password })
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Failed to request login OTP');
-    return data;
+    return this._postAuth('/api/auth/login/request-otp', { email, password }, 'Failed to request login OTP');
   },
 
   // Step 2 of Login: verify 6-digit OTP & get JWT session
   async verifyLoginOtp(email, otp) {
-    const res = await fetch(`${API_BASE_URL}/api/auth/login/verify-otp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, otp })
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Invalid or expired OTP');
-    if (data.token) localStorage.setItem('cg_token', data.token);
-    return data;
+    return this._postAuth('/api/auth/login/verify-otp', { email, otp }, 'Invalid or expired OTP');
   },
 
   // Step 1 of Registration: validate details & request OTP
   async requestRegisterOtp(formData) {
-    const res = await fetch(`${API_BASE_URL}/api/auth/register/request-otp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(formData)
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Failed to send registration OTP');
-    return data;
+    return this._postAuth('/api/auth/register/request-otp', formData, 'Failed to send registration OTP');
   },
 
   // Step 2 of Registration: verify 6-digit OTP & activate account
   async verifyRegisterOtp(email, otp) {
-    const res = await fetch(`${API_BASE_URL}/api/auth/register/verify-otp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, otp })
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Invalid or expired OTP');
-    if (data.token) localStorage.setItem('cg_token', data.token);
-    return data;
+    return this._postAuth('/api/auth/register/verify-otp', { email, otp }, 'Invalid or expired OTP');
   },
 
   // Resend OTP with cooldown
   async resendOtp(email, purpose) {
-    const res = await fetch(`${API_BASE_URL}/api/auth/resend-otp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, purpose })
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Failed to resend OTP');
-    return data;
+    return this._postAuth('/api/auth/resend-otp', { email, purpose }, 'Failed to resend OTP');
   },
 
   async getProfile() {
