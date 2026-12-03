@@ -2,8 +2,13 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
 
-export const OtpVerificationScreen = () => {
-  const { pendingAuth, setPendingAuth, setUser, setIsAuthenticated, navigate } = useApp();
+export const OtpVerificationScreen = ({
+  email: propEmail,
+  purpose: propPurpose,
+  onSuccess,
+  onBackOrChangeEmail
+} = {}) => {
+  const { pendingAuth, setPendingAuth, completeAuth, setUser, setIsAuthenticated, navigate } = useApp();
   const [digits, setDigits] = useState(['', '', '', '', '', '']);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -11,8 +16,8 @@ export const OtpVerificationScreen = () => {
   const [cooldown, setCooldown] = useState(30);
   const inputRefs = useRef([]);
 
-  const email = pendingAuth?.email || 'student@email.com';
-  const purpose = pendingAuth?.purpose || 'login'; // 'login' or 'registration'
+  const email = (propEmail || pendingAuth?.email || '').trim().toLowerCase();
+  const purpose = propPurpose || pendingAuth?.purpose || 'login'; // 'login' or 'registration'
 
   // Focus the first input on mount
   useEffect(() => {
@@ -30,19 +35,30 @@ export const OtpVerificationScreen = () => {
     return () => clearInterval(timer);
   }, [cooldown]);
 
-  // Handle single digit input and auto-advance
+  // Handle single digit input, mobile OTP autofill, and auto-advance
   const handleDigitChange = (index, value) => {
-    // Only accept numeric characters
-    const char = value.slice(-1);
-    if (char && !/^\d$/.test(char)) return;
+    const cleaned = value.replace(/\D/g, '');
+
+    // Support browser/mobile SMS/email OTP autofill of multiple digits
+    if (cleaned.length > 1) {
+      const split = cleaned.slice(0, 6).split('');
+      const newDigits = ['', '', '', '', '', ''];
+      split.forEach((c, i) => {
+        newDigits[i] = c;
+      });
+      setDigits(newDigits);
+      inputRefs.current[Math.min(split.length - 1, 5)]?.focus();
+      setError('');
+      return;
+    }
 
     const newDigits = [...digits];
-    newDigits[index] = char;
+    newDigits[index] = cleaned;
     setDigits(newDigits);
     setError('');
 
     // Auto-focus next input
-    if (char && index < 5) {
+    if (cleaned && index < 5) {
       inputRefs.current[index + 1]?.focus();
     }
   };
@@ -95,13 +111,19 @@ export const OtpVerificationScreen = () => {
         : 'OTP verified! Signing you in...');
 
       // Store authenticated session
-      if (result.user) setUser(result.user);
-      setIsAuthenticated(true);
       if (setPendingAuth) setPendingAuth(null);
 
       // Short delay to show success state before dashboard navigation
       setTimeout(() => {
-        navigate('dashboard');
+        if (onSuccess) {
+          onSuccess(result.user, result.token);
+        } else if (completeAuth) {
+          completeAuth(result.user, result.token);
+        } else {
+          if (result.user) setUser(result.user);
+          setIsAuthenticated(true);
+          navigate('dashboard');
+        }
       }, 700);
     } catch (err) {
       setError(err.message || 'Invalid or expired OTP. Please check the code.');
@@ -136,7 +158,13 @@ export const OtpVerificationScreen = () => {
       {/* Back / Change Email Action */}
       <button
         type="button"
-        onClick={() => navigate(purpose === 'registration' ? 'register' : 'login')}
+        onClick={() => {
+          if (onBackOrChangeEmail) {
+            onBackOrChangeEmail();
+          } else {
+            navigate(purpose === 'registration' ? 'register' : 'login');
+          }
+        }}
         style={{
           alignSelf: 'flex-start',
           background: 'none',
