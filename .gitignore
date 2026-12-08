@@ -11,6 +11,7 @@ node_modules
 backend/node_modules/
 dist
 dist-ssr
+vercel-dist
 *.local
 
 # Android Build Outputs & Gradle cache

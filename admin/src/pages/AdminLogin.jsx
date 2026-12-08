@@ -13,7 +13,8 @@ export const AdminLogin = ({ onBackToWebsite, onLoginSuccess, initialMode = 'log
     name: '',
     designation: '',
     organization: '',
-    phone: ''
+    phone: '',
+    adminAccessKey: ''
   });
   const [otp, setOtp] = useState('');
   const [cooldown, setCooldown] = useState(0);
@@ -60,6 +61,7 @@ export const AdminLogin = ({ onBackToWebsite, onLoginSuccess, initialMode = 'log
           designation: regForm.designation.trim(),
           organization: regForm.organization.trim(),
           phone: regForm.phone.trim(),
+          adminAccessKey: regForm.adminAccessKey.trim() || undefined,
           email: cleanEmail,
           password
         });
@@ -67,9 +69,9 @@ export const AdminLogin = ({ onBackToWebsite, onLoginSuccess, initialMode = 'log
           setStep('otp');
           setCooldown(res.cooldownSeconds || 30);
           setInfo(
-            res.emailSent
+            res.emailSent || import.meta.env.PROD
               ? `A 6-digit account activation OTP has been emailed to ${cleanEmail}. Expires in 5 minutes.`
-              : `6-digit OTP generated for ${cleanEmail} (expires in 5 min). Check your email or server console if using Resend testing mode.`
+              : `6-digit OTP generated for ${cleanEmail} (expires in 5 min). Check your email or local dev server console.`
           );
         }
       } else {
@@ -78,9 +80,9 @@ export const AdminLogin = ({ onBackToWebsite, onLoginSuccess, initialMode = 'log
           setStep('otp');
           setCooldown(res.cooldownSeconds || 30);
           setInfo(
-            res.emailSent
+            res.emailSent || import.meta.env.PROD
               ? `A 6-digit verification code has been emailed to ${cleanEmail}. Expires in 5 minutes.`
-              : `6-digit OTP generated for ${cleanEmail} (expires in 5 min). Check your email or server console if using Resend testing mode.`
+              : `6-digit OTP generated for ${cleanEmail} (expires in 5 min). Check your email or local dev server console.`
           );
         }
       }
@@ -343,6 +345,21 @@ export const AdminLogin = ({ onBackToWebsite, onLoginSuccess, initialMode = 'log
                   onChange={(e) => setPassword(e.target.value)}
                 />
               </div>
+
+              {isRegister && (
+                <div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
+                    <KeyRound size={14} color="#7c3aed" /> Institutional Authorization Key
+                  </label>
+                  <input
+                    type="password"
+                    className="input-field"
+                    placeholder="Enter ADMIN_REGISTRATION_CODE (required in production)"
+                    value={regForm.adminAccessKey}
+                    onChange={(e) => setRegForm({ ...regForm, adminAccessKey: e.target.value })}
+                  />
+                </div>
+              )}
 
               <button type="submit" className="btn btn-primary" disabled={loading} style={{ width: '100%', padding: '13px', marginTop: '4px' }}>
                 {loading

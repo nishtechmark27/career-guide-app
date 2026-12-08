@@ -71,13 +71,15 @@ export const sendOTPEmail = async (email, otp, purpose) => {
       ? "Thank you for joining Career Guidance and Information Portal. Enter this 6-digit verification code to activate your account."
       : "A login attempt was made on your account. Enter the verification code below to securely access your account.";
 
-  // Always log OTP in backend console for local debugging
-  console.log("\n======================================================");
-  console.log(`📧 [OTP DISPATCH] ${purpose ? purpose.toUpperCase() : "AUTH"}`);
-  console.log(`To: ${email}`);
-  console.log(`6-Digit OTP Code: ${otp}`);
-  console.log("Expires in 5 minutes | App: Career Guidance and Information Portal");
-  console.log("======================================================\n");
+  // Never print plaintext OTP codes to stdout in production
+  if (process.env.NODE_ENV !== "production") {
+    console.log("\n======================================================");
+    console.log(`📧 [OTP DISPATCH] ${purpose ? purpose.toUpperCase() : "AUTH"}`);
+    console.log(`To: ${email}`);
+    console.log(`6-Digit OTP Code: ${otp}`);
+    console.log("Expires in 5 minutes | App: Career Guidance and Information Portal");
+    console.log("======================================================\n");
+  }
 
   const html = buildOtpHtml(heading, message, otp);
 

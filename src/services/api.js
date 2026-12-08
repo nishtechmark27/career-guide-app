@@ -2,7 +2,11 @@ import { supabase } from '../utils/supabase';
 
 // Production-ready API service with Cloud Express + Serverless Supabase Fallback
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+const rawEnvApiUrl = import.meta.env.VITE_API_URL || '';
+const API_BASE_URL =
+  import.meta.env.PROD && /localhost|127\.0\.0\.1/i.test(rawEnvApiUrl)
+    ? ''
+    : (rawEnvApiUrl || (import.meta.env.DEV ? 'http://localhost:5000' : ''));
 
 const getHeaders = () => {
   const token = localStorage.getItem('cg_token');
@@ -12,11 +16,15 @@ const getHeaders = () => {
   };
 };
 
-const fetchFast = async (url, options = {}, timeoutMs = 3000) => {
+const fetchFast = async (urlOrPath, options = {}, timeoutMs = 3000) => {
+  if (!API_BASE_URL) {
+    throw new TypeError('No API backend URL configured');
+  }
+  const fullUrl = urlOrPath.startsWith('http') ? urlOrPath : `${API_BASE_URL}${urlOrPath}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, { ...options, signal: controller.signal });
+    return await fetch(fullUrl, { ...options, signal: controller.signal });
   } finally {
     clearTimeout(timer);
   }
@@ -58,11 +66,11 @@ export const api = {
   // Healthcheck
   async checkHealth() {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/health`, { headers: getHeaders() });
+      const res = await fetchFast('/api/health', { headers: getHeaders() });
       if (!res.ok) throw new Error('Network response not ok');
       return await res.json();
-    } catch (err) {
-      return { status: 'offline-mode', client: 'native-android' };
+    } catch {
+      return { status: 'serverless-supabase', client: 'web-mobile' };
     }
   },
 
@@ -191,27 +199,39 @@ export const api = {
 
   async getProfile() {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/auth/profile`, { headers: getHeaders() });
+      const res = await fetchFast('/api/auth/profile', { headers: getHeaders() });
       if (!res.ok) throw new Error('Failed to fetch profile');
       return await res.json();
-    } catch (err) {
+    } catch {
       return { success: true, user: JSON.parse(localStorage.getItem('cg_user') || '{}') };
     }
   },
 
   async updateProfile(updates) {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/auth/profile`, {
+      const res = await fetchFast('/api/auth/profile', {
         method: 'PUT',
         headers: getHeaders(),
         body: JSON.stringify(updates)
       });
       if (!res.ok) throw new Error('Profile update failed');
       return await res.json();
-    } catch (err) {
+    } catch {
       const existing = JSON.parse(localStorage.getItem('cg_user') || '{}');
       const updated = { ...existing, ...updates };
       localStorage.setItem('cg_user', JSON.stringify(updated));
+      if (updated.email) {
+        await Promise.resolve(
+          supabase.from('student_profiles').upsert({
+            email: updated.email,
+            full_name: updated.name,
+            phone: updated.phone,
+            education_level: updated.educationLevel,
+            college: updated.college,
+            stream: updated.stream
+          }, { onConflict: 'email' })
+        ).catch(() => null);
+      }
       return { success: true, user: updated };
     }
   },
@@ -245,7 +265,7 @@ export const api = {
   // Aptitude Evaluate API
   async evaluateAptitude(answers, traitTotals) {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/aptitude/evaluate`, {
+      const res = await fetchFast(`/api/aptitude/evaluate`, {
         method: 'POST',
         headers: getHeaders(),
         body: JSON.stringify({ answers, traitTotals })
@@ -278,7 +298,7 @@ export const api = {
 
   async markNotificationRead(id) {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/notifications/${id}/read`, {
+      const res = await fetchFast(`/api/notifications/${id}/read`, {
         method: 'PUT',
         headers: getHeaders()
       });
@@ -290,7 +310,7 @@ export const api = {
 
   async markAllNotificationsRead() {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/notifications/read-all`, {
+      const res = await fetchFast(`/api/notifications/read-all`, {
         method: 'PUT',
         headers: getHeaders()
       });
@@ -303,7 +323,7 @@ export const api = {
   // Bookmarks API
   async toggleBookmarkCareer(careerId) {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/bookmarks/career`, {
+      const res = await fetchFast(`/api/bookmarks/career`, {
         method: 'POST',
         headers: getHeaders(),
         body: JSON.stringify({ careerId })
@@ -316,7 +336,7 @@ export const api = {
 
   async toggleBookmarkOpportunity(oppId) {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/bookmarks/opportunity`, {
+      const res = await fetchFast(`/api/bookmarks/opportunity`, {
         method: 'POST',
         headers: getHeaders(),
         body: JSON.stringify({ oppId })
@@ -330,7 +350,7 @@ export const api = {
   // Roadmap API
   async getRoadmap(careerId) {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/roadmap/${careerId}`, { headers: getHeaders() });
+      const res = await fetchFast(`/api/roadmap/${careerId}`, { headers: getHeaders() });
       if (!res.ok) throw new Error('Roadmap fetch failed');
       return await res.json();
     } catch (err) {
@@ -340,7 +360,7 @@ export const api = {
 
   async updateRoadmapStep(careerId, stepId) {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/roadmap/${careerId}/step/${stepId}`, {
+      const res = await fetchFast(`/api/roadmap/${careerId}/step/${stepId}`, {
         method: 'PUT',
         headers: getHeaders()
       });
@@ -366,7 +386,7 @@ export const api = {
 
   async createCourse(data) {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/courses`, {
+      const res = await fetchFast(`/api/courses`, {
         method: 'POST',
         headers: getHeaders(),
         body: JSON.stringify(data)
@@ -379,7 +399,7 @@ export const api = {
 
   async updateCourse(id, data) {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/courses/${id}`, {
+      const res = await fetchFast(`/api/courses/${id}`, {
         method: 'PUT',
         headers: getHeaders(),
         body: JSON.stringify(data)
@@ -392,7 +412,7 @@ export const api = {
 
   async deleteCourse(id) {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/courses/${id}`, {
+      const res = await fetchFast(`/api/courses/${id}`, {
         method: 'DELETE',
         headers: getHeaders()
       });
@@ -417,7 +437,7 @@ export const api = {
 
   async createScholarship(data) {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/scholarships`, {
+      const res = await fetchFast(`/api/scholarships`, {
         method: 'POST',
         headers: getHeaders(),
         body: JSON.stringify(data)
@@ -430,7 +450,7 @@ export const api = {
 
   async deleteScholarship(id) {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/scholarships/${id}`, {
+      const res = await fetchFast(`/api/scholarships/${id}`, {
         method: 'DELETE',
         headers: getHeaders()
       });
@@ -455,7 +475,7 @@ export const api = {
 
   async createInternship(data) {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/internships`, {
+      const res = await fetchFast(`/api/internships`, {
         method: 'POST',
         headers: getHeaders(),
         body: JSON.stringify(data)
@@ -468,7 +488,7 @@ export const api = {
 
   async deleteInternship(id) {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/internships/${id}`, {
+      const res = await fetchFast(`/api/internships/${id}`, {
         method: 'DELETE',
         headers: getHeaders()
       });
@@ -493,7 +513,7 @@ export const api = {
 
   async createJob(data) {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/jobs`, {
+      const res = await fetchFast(`/api/jobs`, {
         method: 'POST',
         headers: getHeaders(),
         body: JSON.stringify(data)
@@ -506,7 +526,7 @@ export const api = {
 
   async deleteJob(id) {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/jobs/${id}`, {
+      const res = await fetchFast(`/api/jobs/${id}`, {
         method: 'DELETE',
         headers: getHeaders()
       });
@@ -519,7 +539,7 @@ export const api = {
   // Application Tracking API
   async getApplications() {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/applications`, { headers: getHeaders() });
+      const res = await fetchFast(`/api/applications`, { headers: getHeaders() });
       if (!res.ok) throw new Error('Applications fetch failed');
       return await res.json();
     } catch (err) {
@@ -529,7 +549,7 @@ export const api = {
 
   async createApplication(data) {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/applications`, {
+      const res = await fetchFast(`/api/applications`, {
         method: 'POST',
         headers: getHeaders(),
         body: JSON.stringify(data)
@@ -542,7 +562,7 @@ export const api = {
 
   async updateApplication(id, updates) {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/applications/${id}`, {
+      const res = await fetchFast(`/api/applications/${id}`, {
         method: 'PUT',
         headers: getHeaders(),
         body: JSON.stringify(updates)
@@ -555,7 +575,7 @@ export const api = {
 
   async deleteApplication(id) {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/applications/${id}`, {
+      const res = await fetchFast(`/api/applications/${id}`, {
         method: 'DELETE',
         headers: getHeaders()
       });
@@ -568,7 +588,7 @@ export const api = {
   // Reminders API
   async getReminders() {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/reminders`, { headers: getHeaders() });
+      const res = await fetchFast(`/api/reminders`, { headers: getHeaders() });
       if (!res.ok) throw new Error('Reminders fetch failed');
       return await res.json();
     } catch (err) {
@@ -578,7 +598,7 @@ export const api = {
 
   async createReminder(data) {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/reminders`, {
+      const res = await fetchFast(`/api/reminders`, {
         method: 'POST',
         headers: getHeaders(),
         body: JSON.stringify(data)
@@ -591,7 +611,7 @@ export const api = {
 
   async toggleReminder(id) {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/reminders/${id}`, {
+      const res = await fetchFast(`/api/reminders/${id}`, {
         method: 'PUT',
         headers: getHeaders()
       });
@@ -603,7 +623,7 @@ export const api = {
 
   async deleteReminder(id) {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/reminders/${id}`, {
+      const res = await fetchFast(`/api/reminders/${id}`, {
         method: 'DELETE',
         headers: getHeaders()
       });
@@ -616,7 +636,7 @@ export const api = {
   // Feedback API
   async getFeedback() {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/feedback`, { headers: getHeaders() });
+      const res = await fetchFast(`/api/feedback`, { headers: getHeaders() });
       if (!res.ok) throw new Error('Feedback fetch failed');
       return await res.json();
     } catch (err) {
@@ -626,7 +646,7 @@ export const api = {
 
   async submitFeedback(data) {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/feedback`, {
+      const res = await fetchFast(`/api/feedback`, {
         method: 'POST',
         headers: getHeaders(),
         body: JSON.stringify(data)
@@ -640,7 +660,7 @@ export const api = {
   // Admin Dashboard API
   async getAdminStats() {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/admin/stats`, { headers: getHeaders() });
+      const res = await fetchFast(`/api/admin/stats`, { headers: getHeaders() });
       if (!res.ok) throw new Error('Admin stats fetch failed');
       return await res.json();
     } catch (err) {
@@ -650,7 +670,7 @@ export const api = {
 
   async getAdminUsers() {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/admin/users`, { headers: getHeaders() });
+      const res = await fetchFast(`/api/admin/users`, { headers: getHeaders() });
       if (!res.ok) throw new Error('Admin users fetch failed');
       return await res.json();
     } catch (err) {
@@ -660,7 +680,7 @@ export const api = {
 
   async deleteUser(id) {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/admin/users/${id}`, {
+      const res = await fetchFast(`/api/admin/users/${id}`, {
         method: 'DELETE',
         headers: getHeaders()
       });

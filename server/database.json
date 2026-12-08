@@ -920,6 +920,33 @@
   "contactMessages": [],
   "adminActivityLogs": [
     {
+      "id": "log_1796750774684_wkcr",
+      "admin_email": "admin@careerguide.com",
+      "action": "DELETE",
+      "entity_type": "student",
+      "entity_id": "usr_1796750771503",
+      "details": "Removed student account: e2e.student.1796750770179@example.com",
+      "created_at": "2026-12-08T17:26:14.684Z"
+    },
+    {
+      "id": "log_1796750773924_7apj",
+      "admin_email": "admin@careerguide.com",
+      "action": "DELETE",
+      "entity_type": "scholarship",
+      "entity_id": "sch-sub-1796750772846",
+      "details": "Deleted scholarship: __SUBMISSION_CHECK__",
+      "created_at": "2026-12-08T17:26:13.924Z"
+    },
+    {
+      "id": "log_1796750772857_32uc",
+      "admin_email": "admin@careerguide.com",
+      "action": "CREATE",
+      "entity_type": "scholarship",
+      "entity_id": "sch-sub-1796750772846",
+      "details": "Added scholarship: __SUBMISSION_CHECK__",
+      "created_at": "2026-12-08T17:26:12.857Z"
+    },
+    {
       "id": "log_1796747112587_4cgg",
       "admin_email": "admin@careerguide.com",
       "action": "DELETE",

@@ -1,0 +1,14 @@
+node_modules
+**/node_modules
+.env
+**/.env
+*.env
+**/*.env*
+.git
+.github
+android
+dist
+vercel-dist
+admin/dist
+*.log
+playwright-report

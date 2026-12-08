@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
@@ -18,8 +19,10 @@ const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.join(__dirname, '.env') });
 
 const app = express();
-const PORT = process.env.PORT || 5000;
+const PORT = Number(process.env.PORT) || 5000;
 const JWT_SECRET = process.env.JWT_SECRET || 'career_guide_super_secret_jwt_key_2026';
+
+app.set('trust proxy', 1);
 
 // Security Headers & Body Limits
 app.disable('x-powered-by');
@@ -29,7 +32,33 @@ app.use((req, res, next) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   next();
 });
-app.use(cors({ origin: '*' }));
+
+// Production-ready CORS supporting Vercel frontend, Capacitor mobile, GitHub Pages & custom origins
+const configuredOrigins = String(process.env.CORS_ORIGINS || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin) return callback(null, true);
+      if (configuredOrigins.includes('*') || configuredOrigins.includes(origin)) return callback(null, true);
+      if (/^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin)) return callback(null, true);
+      if (/^https:\/\/nishtechmark27\.github\.io$/i.test(origin)) return callback(null, true);
+      if (/^(capacitor|ionic):\/\/localhost$/i.test(origin)) return callback(null, true);
+      if (process.env.NODE_ENV !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+)(:\d+)?$/i.test(origin)) {
+        return callback(null, true);
+      }
+      if (configuredOrigins.length === 0 && process.env.NODE_ENV !== 'production') {
+        return callback(null, true);
+      }
+      return callback(new Error('Origin not allowed by CORS'));
+    },
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization']
+  })
+);
 app.use(express.json({ limit: '100kb' }));
 
 // In-memory IP rate limiter for sensitive auth endpoints (max 40 requests per 15 min)
@@ -400,7 +429,22 @@ app.post('/api/auth/register/request-otp', authRateLimit, async (req, res) => {
 });
 
 app.post('/api/auth/admin/register/request-otp', authRateLimit, async (req, res) => {
-  const { designation, organization } = req.body;
+  const { designation, organization, adminAccessKey } = req.body;
+
+  // Enforce strict authorization in production or whenever ADMIN_REGISTRATION_CODE is configured
+  const callerAdmin = getAuthUserFromHeader(req);
+  const configuredCode = (process.env.ADMIN_REGISTRATION_CODE || '').trim();
+  const isProd = process.env.NODE_ENV === 'production';
+
+  if (callerAdmin?.role !== 'admin') {
+    if (configuredCode) {
+      if (!adminAccessKey || String(adminAccessKey).trim() !== configuredCode) {
+        return res.status(403).json({ error: 'Valid administrator authorization key or signed-in admin session is required.' });
+      }
+    } else if (isProd) {
+      return res.status(403).json({ error: 'Public admin self-registration is disabled in production. Sign in as an administrator or configure ADMIN_REGISTRATION_CODE.' });
+    }
+  }
 
   if (!designation || !organization) {
     return res.status(400).json({ error: 'Professional designation and organization/institution are required.' });
@@ -1748,16 +1792,37 @@ app.delete('/api/contact/:id', requireAdmin, (req, res) => {
   res.json({ success: true, message: 'Message deleted' });
 });
 
-// Production Static Serving
+// Structured JSON 404 for unknown API routes
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: `API endpoint not found: ${req.method} ${req.originalUrl}` });
+});
+
+// Production Static Serving (Express 5-safe — avoids path-to-regexp '*' crash)
 if (process.env.NODE_ENV === 'production') {
-  app.use(express.static(path.join(__dirname, '../dist')));
-  app.get('*', (req, res) => {
-    res.sendFile(path.resolve(__dirname, '../dist', 'index.html'));
-  });
+  const distDir = path.join(__dirname, '../dist');
+  const distIndex = path.join(distDir, 'index.html');
+  if (fs.existsSync(distIndex)) {
+    app.use(express.static(distDir));
+    app.use((req, res, next) => {
+      if (req.method === 'GET' && !req.path.startsWith('/api')) {
+        return res.sendFile(distIndex);
+      }
+      return next();
+    });
+  }
 }
 
-app.listen(PORT, () => {
-  console.log(`\x1b[32m🚀 Career Guide Backend REST API running on port ${PORT}\x1b[0m`);
+// Global error handler (logs error message safely without leaking secrets)
+app.use((err, req, res, _next) => {
+  const status = /cors/i.test(err?.message || '') ? 403 : (err?.status || 500);
+  console.error(`[API ERROR] ${req.method} ${req.originalUrl}:`, err?.message || 'Unexpected error');
+  res.status(status).json({
+    error: status === 403 ? 'Origin not allowed by CORS policy.' : (process.env.NODE_ENV === 'production' ? 'Internal server error.' : err?.message || 'Internal server error.')
+  });
+});
+
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`\x1b[32m🚀 Career Guide Backend REST API running on 0.0.0.0:${PORT}\x1b[0m`);
   console.log(`\x1b[36mℹ Database Engine: Supabase + Persistent JSON Store (Hardened Auth & JWT)\x1b[0m`);
 });
 

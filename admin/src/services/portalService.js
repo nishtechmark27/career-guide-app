@@ -1,6 +1,10 @@
 import { supabase } from '../utils/supabase';
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+const rawEnvApi = import.meta.env.VITE_API_URL || '';
+const API_BASE =
+  import.meta.env.PROD && /localhost|127\.0\.0\.1/i.test(rawEnvApi)
+    ? ''
+    : (rawEnvApi || (import.meta.env.DEV ? 'http://localhost:5000' : ''));
 
 // Supabase PostgrestFilterBuilder implements .then() (not .catch()), so wrap safely as a real Promise
 const safeSb = (queryOrPromise) => Promise.resolve(queryOrPromise).catch(() => ({ data: null, error: true }));
@@ -54,6 +58,11 @@ const getAdminToken = () => localStorage.getItem('cg_admin_token') || '';
 const getAuthMode = () => localStorage.getItem('cg_admin_auth_mode') || 'express';
 
 const apiRequest = async (path, options = {}) => {
+  if (!API_BASE) {
+    const err = new Error('Serverless mode active');
+    err.isOffline = true;
+    throw err;
+  }
   const token = getAdminToken();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 3000);
