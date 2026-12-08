@@ -57,6 +57,50 @@
       ],
       "joinDate": "December 2026",
       "avatar": null
+    },
+    {
+      "id": "usr_1796751958483",
+      "name": "Test Student",
+      "email": "e2e.student.1796751947665@example.com",
+      "phone": "+91 9876543210",
+      "password": "$2b$10$f7VsCtc7sl3Wj7.2BASOSOPiZVWugoFpsN0K8Gjf8Mkzt3LnbfEYW",
+      "role": "student",
+      "isActive": true,
+      "designation": null,
+      "organization": null,
+      "educationLevel": "Undergraduate",
+      "college": "University / College",
+      "stream": "Computer Science",
+      "bio": "Dedicated learner preparing for career excellence.",
+      "targetCareer": "AI/ML Engineer",
+      "skills": [
+        "Problem Solving",
+        "Communication"
+      ],
+      "joinDate": "December 2026",
+      "avatar": null
+    },
+    {
+      "id": "usr_1796752270328",
+      "name": "Test Student",
+      "email": "e2e.student.1796752269268@example.com",
+      "phone": "+91 9876543210",
+      "password": "$2b$10$Bd/VPiyzL.ldGqvWlHGPhuxXUcHthywjj0KTE9FJ/lOnQ9NuxkUfG",
+      "role": "student",
+      "isActive": true,
+      "designation": null,
+      "organization": null,
+      "educationLevel": "Undergraduate",
+      "college": "University / College",
+      "stream": "Computer Science",
+      "bio": "Dedicated learner preparing for career excellence.",
+      "targetCareer": "AI/ML Engineer",
+      "skills": [
+        "Problem Solving",
+        "Communication"
+      ],
+      "joinDate": "December 2026",
+      "avatar": null
     }
   ],
   "careers": [
@@ -376,6 +420,14 @@
     }
   ],
   "scholarships": [
+    {
+      "id": "sch-sub-1796751963188",
+      "isPublished": true,
+      "title": "__SUBMISSION_CHECK__",
+      "provider": "Verification",
+      "amount": "₹25,000",
+      "officialUrl": "https://scholarships.gov.in/"
+    },
     {
       "id": "nsp-post-matric",
       "title": "National Scholarship Portal (NSP) Post Matric Scholarship",
@@ -919,6 +971,42 @@
   ],
   "contactMessages": [],
   "adminActivityLogs": [
+    {
+      "id": "log_1796752318088_et16",
+      "admin_email": "admin@careerguide.com",
+      "action": "DELETE",
+      "entity_type": "student",
+      "entity_id": "usr_1796752299502",
+      "details": "Removed student account: e2e.student.1796752297273@example.com",
+      "created_at": "2026-12-08T17:51:58.088Z"
+    },
+    {
+      "id": "log_1796752316356_wqtz",
+      "admin_email": "admin@careerguide.com",
+      "action": "DELETE",
+      "entity_type": "scholarship",
+      "entity_id": "sch-sub-1796752306513",
+      "details": "Deleted scholarship: __SUBMISSION_CHECK__",
+      "created_at": "2026-12-08T17:51:56.356Z"
+    },
+    {
+      "id": "log_1796752306518_uluc",
+      "admin_email": "admin@careerguide.com",
+      "action": "CREATE",
+      "entity_type": "scholarship",
+      "entity_id": "sch-sub-1796752306513",
+      "details": "Added scholarship: __SUBMISSION_CHECK__",
+      "created_at": "2026-12-08T17:51:46.518Z"
+    },
+    {
+      "id": "log_1796751963198_ek4t",
+      "admin_email": "admin@careerguide.com",
+      "action": "CREATE",
+      "entity_type": "scholarship",
+      "entity_id": "sch-sub-1796751963188",
+      "details": "Added scholarship: __SUBMISSION_CHECK__",
+      "created_at": "2026-12-08T17:46:03.198Z"
+    },
     {
       "id": "log_1796750774684_wkcr",
       "admin_email": "admin@careerguide.com",

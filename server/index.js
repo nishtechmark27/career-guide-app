@@ -333,6 +333,28 @@ app.get('/api/health', async (req, res) => {
 // 2. MANDATORY OTP-BASED AUTHENTICATION & STUDENT PROFILES
 // -----------------------------------------------------------------------------
 
+const dispatchOtpEmailResponse = async (res, db, otpRecordId, cleanEmail, purpose, otp, successMessage) => {
+  const emailResult = await sendOTPEmail(cleanEmail, otp, purpose);
+  if (process.env.NODE_ENV === 'production' && !emailResult?.sent) {
+    db.otpVerifications = (db.otpVerifications || []).filter((o) => o.id !== otpRecordId);
+    saveDB(db);
+    return res.status(502).json({
+      error: 'Unable to deliver OTP email. Verify your Resend sender domain (EMAIL_FROM) or configure SMTP credentials (SMTP_HOST/USER/PASS) on the backend.'
+    });
+  }
+  return res.json({
+    success: true,
+    message: emailResult?.sent
+      ? successMessage
+      : 'OTP generated (external email blocked by Resend sandbox domain; check server console in dev or configure SMTP).',
+    email: cleanEmail,
+    expiresInMinutes: 5,
+    cooldownSeconds: 30,
+    emailSent: Boolean(emailResult?.sent),
+    deliveryChannel: emailResult?.provider || 'console'
+  });
+};
+
 const handleOtpRegistrationRequest = async (req, res, { role = 'student', extraData = {} } = {}) => {
   try {
     const { name, email, phone, password, educationLevel, college, stream } = req.body;
@@ -383,8 +405,9 @@ const handleOtpRegistrationRequest = async (req, res, { role = 'student', extraD
     const now = new Date();
     const expiresAt = new Date(now.getTime() + 5 * 60 * 1000);
 
+    const otpRecordId = `otp_${Date.now()}`;
     db.otpVerifications.push({
-      id: `otp_${Date.now()}`,
+      id: otpRecordId,
       userId: null,
       email: cleanEmail,
       hashedOtp,
@@ -407,17 +430,15 @@ const handleOtpRegistrationRequest = async (req, res, { role = 'student', extraD
     });
     saveDB(db);
 
-    const emailResult = await sendOTPEmail(cleanEmail, otp, 'registration');
-
-    res.json({
-      success: true,
-      message: 'A 6-digit verification code has been sent to your email address.',
-      email: cleanEmail,
-      expiresInMinutes: 5,
-      cooldownSeconds: 30,
-      emailSent: Boolean(emailResult?.sent),
-      deliveryChannel: emailResult?.provider || 'console'
-    });
+    return dispatchOtpEmailResponse(
+      res,
+      db,
+      otpRecordId,
+      cleanEmail,
+      'registration',
+      otp,
+      'A 6-digit verification code has been sent to your email address.'
+    );
   } catch (err) {
     console.error('Error in registration/request-otp:', err);
     res.status(500).json({ error: 'Unable to process registration request.' });
@@ -501,8 +522,9 @@ app.post('/api/auth/login/request-otp', authRateLimit, async (req, res) => {
     const now = new Date();
     const expiresAt = new Date(now.getTime() + 5 * 60 * 1000);
 
+    const otpRecordId = `otp_${Date.now()}`;
     db.otpVerifications.push({
-      id: `otp_${Date.now()}`,
+      id: otpRecordId,
       userId: user.id,
       email: cleanEmail,
       hashedOtp,
@@ -514,17 +536,15 @@ app.post('/api/auth/login/request-otp', authRateLimit, async (req, res) => {
     });
     saveDB(db);
 
-    const emailResult = await sendOTPEmail(cleanEmail, otp, 'login');
-
-    res.json({
-      success: true,
-      message: 'A 6-digit login verification code has been sent to your registered email address.',
-      email: cleanEmail,
-      expiresInMinutes: 5,
-      cooldownSeconds: 30,
-      emailSent: Boolean(emailResult?.sent),
-      deliveryChannel: emailResult?.provider || 'console'
-    });
+    return dispatchOtpEmailResponse(
+      res,
+      db,
+      otpRecordId,
+      cleanEmail,
+      'login',
+      otp,
+      'A 6-digit login verification code has been sent to your registered email address.'
+    );
   } catch (err) {
     console.error('Error in login/request-otp:', err);
     res.status(500).json({ error: 'Unable to process login request.' });
@@ -730,8 +750,9 @@ app.post('/api/auth/resend-otp', authRateLimit, async (req, res) => {
     const now = new Date();
     const expiresAt = new Date(now.getTime() + 5 * 60 * 1000);
 
+    const otpRecordId = `otp_${Date.now()}`;
     db.otpVerifications.push({
-      id: `otp_${Date.now()}`,
+      id: otpRecordId,
       userId,
       email: cleanEmail,
       hashedOtp,
@@ -744,16 +765,15 @@ app.post('/api/auth/resend-otp', authRateLimit, async (req, res) => {
     });
     saveDB(db);
 
-    const emailResult = await sendOTPEmail(cleanEmail, otp, purpose);
-
-    res.json({
-      success: true,
-      message: 'A new 6-digit OTP code has been dispatched to your email address.',
-      email: cleanEmail,
-      cooldownSeconds: 30,
-      emailSent: Boolean(emailResult?.sent),
-      deliveryChannel: emailResult?.provider || 'console'
-    });
+    return dispatchOtpEmailResponse(
+      res,
+      db,
+      otpRecordId,
+      cleanEmail,
+      purpose,
+      otp,
+      'A new 6-digit OTP code has been dispatched to your email address.'
+    );
   } catch (err) {
     res.status(500).json({ error: 'Unable to resend OTP.' });
   }
@@ -847,35 +867,35 @@ app.get('/api/careers/:id', (req, res) => {
   res.json({ success: true, career });
 });
 
-app.post('/api/careers', requireAdmin, (req, res) => {
+app.post('/api/careers', requireAdmin, async (req, res) => {
   const db = getDB();
   const career = { id: req.body.id || `career-${Date.now()}`, isPublished: true, ...req.body };
   db.careers.push(career);
   logAdminActivity(db, req.authUser.email, 'CREATE', 'career', career.id, `Added career: ${career.title}`);
   saveDB(db);
-  supabaseStore.upsertCareer(career);
+  await supabaseStore.upsertCareer(career);
   res.status(201).json({ success: true, career });
 });
 
-app.put('/api/careers/:id', requireAdmin, (req, res) => {
+app.put('/api/careers/:id', requireAdmin, async (req, res) => {
   const db = getDB();
   const idx = db.careers.findIndex((c) => c.id === req.params.id || c.careerId === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Career not found' });
   db.careers[idx] = { ...db.careers[idx], ...req.body };
   logAdminActivity(db, req.authUser.email, 'UPDATE', 'career', req.params.id, `Updated career: ${db.careers[idx].title}`);
   saveDB(db);
-  supabaseStore.upsertCareer(db.careers[idx]);
+  await supabaseStore.upsertCareer(db.careers[idx]);
   res.json({ success: true, career: db.careers[idx] });
 });
 
-app.delete('/api/careers/:id', requireAdmin, (req, res) => {
+app.delete('/api/careers/:id', requireAdmin, async (req, res) => {
   const db = getDB();
   const target = db.careers.find((c) => c.id === req.params.id || c.careerId === req.params.id);
   if (!target) return res.status(404).json({ error: 'Career not found' });
   db.careers = db.careers.filter((c) => c.id !== target.id);
   logAdminActivity(db, req.authUser.email, 'DELETE', 'career', req.params.id, `Deleted career: ${target.title}`);
   saveDB(db);
-  supabaseStore.deleteCareer(target.careerId || target.id);
+  await supabaseStore.deleteCareer(target.careerId || target.id);
   res.json({ success: true, message: 'Career deleted successfully' });
 });
 
@@ -942,7 +962,7 @@ app.get('/api/courses/:id', (req, res) => {
   res.json({ success: true, course });
 });
 
-app.post('/api/courses', requireAdmin, (req, res) => {
+app.post('/api/courses', requireAdmin, async (req, res) => {
   const db = getDB();
   const officialUrl = sanitizeOfficialUrl(req.body.officialUrl || req.body.externalUrl);
   if (!officialUrl) return res.status(400).json({ error: 'A valid official https:// URL is required.' });
@@ -950,11 +970,11 @@ app.post('/api/courses', requireAdmin, (req, res) => {
   db.courses.unshift(course);
   logAdminActivity(db, req.authUser.email, 'CREATE', 'course', course.id, `Added course: ${course.title}`);
   saveDB(db);
-  supabaseStore.upsertCourse(course);
+  await supabaseStore.upsertCourse(course);
   res.status(201).json({ success: true, course });
 });
 
-app.put('/api/courses/:id', requireAdmin, (req, res) => {
+app.put('/api/courses/:id', requireAdmin, async (req, res) => {
   const db = getDB();
   const idx = db.courses.findIndex((c) => c.id === req.params.id || c.courseId === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Course not found' });
@@ -963,18 +983,18 @@ app.put('/api/courses/:id', requireAdmin, (req, res) => {
   db.courses[idx] = { ...db.courses[idx], ...updates };
   logAdminActivity(db, req.authUser.email, 'UPDATE', 'course', req.params.id, `Updated course: ${db.courses[idx].title}`);
   saveDB(db);
-  supabaseStore.upsertCourse(db.courses[idx]);
+  await supabaseStore.upsertCourse(db.courses[idx]);
   res.json({ success: true, course: db.courses[idx] });
 });
 
-app.delete('/api/courses/:id', requireAdmin, (req, res) => {
+app.delete('/api/courses/:id', requireAdmin, async (req, res) => {
   const db = getDB();
   const target = db.courses.find((c) => c.id === req.params.id || c.courseId === req.params.id);
   if (!target) return res.status(404).json({ error: 'Course not found' });
   db.courses = db.courses.filter((c) => c.id !== target.id);
   logAdminActivity(db, req.authUser.email, 'DELETE', 'course', req.params.id, `Deleted course: ${target.title}`);
   saveDB(db);
-  supabaseStore.deleteCourse(target.courseId || target.id);
+  await supabaseStore.deleteCourse(target.courseId || target.id);
   res.json({ success: true, message: 'Course deleted successfully' });
 });
 
@@ -1009,7 +1029,7 @@ app.get('/api/scholarships/:id', (req, res) => {
   res.json({ success: true, scholarship });
 });
 
-app.post('/api/scholarships', requireAdmin, (req, res) => {
+app.post('/api/scholarships', requireAdmin, async (req, res) => {
   const db = getDB();
   const officialUrl = sanitizeOfficialUrl(req.body.officialUrl || req.body.externalUrl);
   if (!officialUrl) return res.status(400).json({ error: 'A valid official https:// URL is required.' });
@@ -1017,11 +1037,11 @@ app.post('/api/scholarships', requireAdmin, (req, res) => {
   db.scholarships.unshift(scholarship);
   logAdminActivity(db, req.authUser.email, 'CREATE', 'scholarship', scholarship.id, `Added scholarship: ${scholarship.title}`);
   saveDB(db);
-  supabaseStore.upsertScholarship(scholarship);
+  await supabaseStore.upsertScholarship(scholarship);
   res.status(201).json({ success: true, scholarship });
 });
 
-app.put('/api/scholarships/:id', requireAdmin, (req, res) => {
+app.put('/api/scholarships/:id', requireAdmin, async (req, res) => {
   const db = getDB();
   const idx = db.scholarships.findIndex((s) => s.id === req.params.id || s.scholarshipId === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Scholarship not found' });
@@ -1030,18 +1050,18 @@ app.put('/api/scholarships/:id', requireAdmin, (req, res) => {
   db.scholarships[idx] = { ...db.scholarships[idx], ...updates };
   logAdminActivity(db, req.authUser.email, 'UPDATE', 'scholarship', req.params.id, `Updated scholarship: ${db.scholarships[idx].title}`);
   saveDB(db);
-  supabaseStore.upsertScholarship(db.scholarships[idx]);
+  await supabaseStore.upsertScholarship(db.scholarships[idx]);
   res.json({ success: true, scholarship: db.scholarships[idx] });
 });
 
-app.delete('/api/scholarships/:id', requireAdmin, (req, res) => {
+app.delete('/api/scholarships/:id', requireAdmin, async (req, res) => {
   const db = getDB();
   const target = db.scholarships.find((s) => s.id === req.params.id || s.scholarshipId === req.params.id);
   if (!target) return res.status(404).json({ error: 'Scholarship not found' });
   db.scholarships = db.scholarships.filter((s) => s.id !== target.id);
   logAdminActivity(db, req.authUser.email, 'DELETE', 'scholarship', req.params.id, `Deleted scholarship: ${target.title}`);
   saveDB(db);
-  supabaseStore.deleteScholarship(target.scholarshipId || target.id);
+  await supabaseStore.deleteScholarship(target.scholarshipId || target.id);
   res.json({ success: true, message: 'Scholarship deleted successfully' });
 });
 
@@ -1076,7 +1096,7 @@ app.get('/api/internships/:id', (req, res) => {
   res.json({ success: true, internship });
 });
 
-app.post('/api/internships', requireAdmin, (req, res) => {
+app.post('/api/internships', requireAdmin, async (req, res) => {
   const db = getDB();
   const officialUrl = sanitizeOfficialUrl(req.body.officialUrl || req.body.externalUrl);
   if (!officialUrl) return res.status(400).json({ error: 'A valid official https:// URL is required.' });
@@ -1084,11 +1104,11 @@ app.post('/api/internships', requireAdmin, (req, res) => {
   db.internships.unshift(internship);
   logAdminActivity(db, req.authUser.email, 'CREATE', 'internship', internship.id, `Added internship: ${internship.title}`);
   saveDB(db);
-  supabaseStore.upsertInternship(internship);
+  await supabaseStore.upsertInternship(internship);
   res.status(201).json({ success: true, internship });
 });
 
-app.put('/api/internships/:id', requireAdmin, (req, res) => {
+app.put('/api/internships/:id', requireAdmin, async (req, res) => {
   const db = getDB();
   const idx = db.internships.findIndex((i) => i.id === req.params.id || i.internshipId === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Internship not found' });
@@ -1097,18 +1117,18 @@ app.put('/api/internships/:id', requireAdmin, (req, res) => {
   db.internships[idx] = { ...db.internships[idx], ...updates };
   logAdminActivity(db, req.authUser.email, 'UPDATE', 'internship', req.params.id, `Updated internship: ${db.internships[idx].title}`);
   saveDB(db);
-  supabaseStore.upsertInternship(db.internships[idx]);
+  await supabaseStore.upsertInternship(db.internships[idx]);
   res.json({ success: true, internship: db.internships[idx] });
 });
 
-app.delete('/api/internships/:id', requireAdmin, (req, res) => {
+app.delete('/api/internships/:id', requireAdmin, async (req, res) => {
   const db = getDB();
   const target = db.internships.find((i) => i.id === req.params.id || i.internshipId === req.params.id);
   if (!target) return res.status(404).json({ error: 'Internship not found' });
   db.internships = db.internships.filter((i) => i.id !== target.id);
   logAdminActivity(db, req.authUser.email, 'DELETE', 'internship', req.params.id, `Deleted internship: ${target.title}`);
   saveDB(db);
-  supabaseStore.deleteInternship(target.internshipId || target.id);
+  await supabaseStore.deleteInternship(target.internshipId || target.id);
   res.json({ success: true, message: 'Internship deleted successfully' });
 });
 
@@ -1140,7 +1160,7 @@ app.get('/api/jobs/:id', (req, res) => {
   res.json({ success: true, job });
 });
 
-app.post('/api/jobs', requireAdmin, (req, res) => {
+app.post('/api/jobs', requireAdmin, async (req, res) => {
   const db = getDB();
   const officialUrl = sanitizeOfficialUrl(req.body.officialUrl || req.body.externalUrl);
   if (!officialUrl) return res.status(400).json({ error: 'A valid official https:// URL is required.' });
@@ -1148,11 +1168,11 @@ app.post('/api/jobs', requireAdmin, (req, res) => {
   db.jobs.unshift(job);
   logAdminActivity(db, req.authUser.email, 'CREATE', 'job', job.id, `Added job: ${job.title}`);
   saveDB(db);
-  supabaseStore.upsertJob(job);
+  await supabaseStore.upsertJob(job);
   res.status(201).json({ success: true, job });
 });
 
-app.put('/api/jobs/:id', requireAdmin, (req, res) => {
+app.put('/api/jobs/:id', requireAdmin, async (req, res) => {
   const db = getDB();
   const idx = db.jobs.findIndex((j) => j.id === req.params.id || j.placementId === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Placement not found' });
@@ -1161,18 +1181,18 @@ app.put('/api/jobs/:id', requireAdmin, (req, res) => {
   db.jobs[idx] = { ...db.jobs[idx], ...updates };
   logAdminActivity(db, req.authUser.email, 'UPDATE', 'job', req.params.id, `Updated job: ${db.jobs[idx].title}`);
   saveDB(db);
-  supabaseStore.upsertJob(db.jobs[idx]);
+  await supabaseStore.upsertJob(db.jobs[idx]);
   res.json({ success: true, job: db.jobs[idx] });
 });
 
-app.delete('/api/jobs/:id', requireAdmin, (req, res) => {
+app.delete('/api/jobs/:id', requireAdmin, async (req, res) => {
   const db = getDB();
   const target = db.jobs.find((j) => j.id === req.params.id || j.placementId === req.params.id);
   if (!target) return res.status(404).json({ error: 'Placement not found' });
   db.jobs = db.jobs.filter((j) => j.id !== target.id);
   logAdminActivity(db, req.authUser.email, 'DELETE', 'job', req.params.id, `Deleted job: ${target.title}`);
   saveDB(db);
-  supabaseStore.deleteJob(target.jobId || target.placementId || target.id);
+  await supabaseStore.deleteJob(target.jobId || target.placementId || target.id);
   res.json({ success: true, message: 'Placement deleted successfully' });
 });
 
