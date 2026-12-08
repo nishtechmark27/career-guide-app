@@ -8,6 +8,7 @@ import dotenv from 'dotenv';
 import jwt from 'jsonwebtoken';
 import { getDB, saveDB } from './db.js';
 import { supabaseServer } from './config/supabase.js';
+import { supabaseStore } from './supabaseStore.js';
 import { hashOtp, generate6DigitOtp, sendOTPEmail } from './services/emailService.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -223,7 +224,7 @@ const formatUserResponse = (user) => ({
  */
 const logAdminActivity = (db, adminEmail, action, entityType, entityId = '', details = '') => {
   db.adminActivityLogs = db.adminActivityLogs || [];
-  db.adminActivityLogs.unshift({
+  const entry = {
     id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     admin_email: adminEmail || 'admin@careerguide.com',
     action,
@@ -231,10 +232,12 @@ const logAdminActivity = (db, adminEmail, action, entityType, entityId = '', det
     entity_id: String(entityId),
     details,
     created_at: new Date().toISOString()
-  });
+  };
+  db.adminActivityLogs.unshift(entry);
   if (db.adminActivityLogs.length > 200) {
     db.adminActivityLogs = db.adminActivityLogs.slice(0, 200);
   }
+  supabaseStore.logActivity(entry);
 };
 
 /**
@@ -375,14 +378,16 @@ const handleOtpRegistrationRequest = async (req, res, { role = 'student', extraD
     });
     saveDB(db);
 
-    await sendOTPEmail(cleanEmail, otp, 'registration');
+    const emailResult = await sendOTPEmail(cleanEmail, otp, 'registration');
 
     res.json({
       success: true,
       message: 'A 6-digit verification code has been sent to your email address.',
       email: cleanEmail,
       expiresInMinutes: 5,
-      cooldownSeconds: 30
+      cooldownSeconds: 30,
+      emailSent: Boolean(emailResult?.sent),
+      deliveryChannel: emailResult?.provider || 'console'
     });
   } catch (err) {
     console.error('Error in registration/request-otp:', err);
@@ -465,14 +470,16 @@ app.post('/api/auth/login/request-otp', authRateLimit, async (req, res) => {
     });
     saveDB(db);
 
-    await sendOTPEmail(cleanEmail, otp, 'login');
+    const emailResult = await sendOTPEmail(cleanEmail, otp, 'login');
 
     res.json({
       success: true,
       message: 'A 6-digit login verification code has been sent to your registered email address.',
       email: cleanEmail,
       expiresInMinutes: 5,
-      cooldownSeconds: 30
+      cooldownSeconds: 30,
+      emailSent: Boolean(emailResult?.sent),
+      deliveryChannel: emailResult?.provider || 'console'
     });
   } catch (err) {
     console.error('Error in login/request-otp:', err);
@@ -520,11 +527,9 @@ const verifyOtpAndAuthenticate = async (email, otp, preferredPurpose = null) => 
     return { status: 400, error: 'OTP has expired (valid for 5 minutes). Please request a new code.' };
   }
 
-  // Check maximum attempts (5)
+  // Check maximum attempts (5) — keep record intact so user can click Resend OTP cleanly
   if (record.attempts >= 5) {
-    db.otpVerifications = otps.filter((o) => o.id !== record.id);
-    saveDB(db);
-    return { status: 400, error: 'Maximum incorrect attempts (5) exceeded. Please request a new OTP.' };
+    return { status: 400, error: 'Maximum incorrect attempts (5) exceeded. Please click Resend OTP for a new code.' };
   }
 
   // Timing-safe hash comparison
@@ -695,13 +700,15 @@ app.post('/api/auth/resend-otp', authRateLimit, async (req, res) => {
     });
     saveDB(db);
 
-    await sendOTPEmail(cleanEmail, otp, purpose);
+    const emailResult = await sendOTPEmail(cleanEmail, otp, purpose);
 
     res.json({
       success: true,
       message: 'A new 6-digit OTP code has been dispatched to your email address.',
       email: cleanEmail,
-      cooldownSeconds: 30
+      cooldownSeconds: 30,
+      emailSent: Boolean(emailResult?.sent),
+      deliveryChannel: emailResult?.provider || 'console'
     });
   } catch (err) {
     res.status(500).json({ error: 'Unable to resend OTP.' });
@@ -802,6 +809,7 @@ app.post('/api/careers', requireAdmin, (req, res) => {
   db.careers.push(career);
   logAdminActivity(db, req.authUser.email, 'CREATE', 'career', career.id, `Added career: ${career.title}`);
   saveDB(db);
+  supabaseStore.upsertCareer(career);
   res.status(201).json({ success: true, career });
 });
 
@@ -812,6 +820,7 @@ app.put('/api/careers/:id', requireAdmin, (req, res) => {
   db.careers[idx] = { ...db.careers[idx], ...req.body };
   logAdminActivity(db, req.authUser.email, 'UPDATE', 'career', req.params.id, `Updated career: ${db.careers[idx].title}`);
   saveDB(db);
+  supabaseStore.upsertCareer(db.careers[idx]);
   res.json({ success: true, career: db.careers[idx] });
 });
 
@@ -822,6 +831,7 @@ app.delete('/api/careers/:id', requireAdmin, (req, res) => {
   db.careers = db.careers.filter((c) => c.id !== target.id);
   logAdminActivity(db, req.authUser.email, 'DELETE', 'career', req.params.id, `Deleted career: ${target.title}`);
   saveDB(db);
+  supabaseStore.deleteCareer(target.careerId || target.id);
   res.json({ success: true, message: 'Career deleted successfully' });
 });
 
@@ -896,6 +906,7 @@ app.post('/api/courses', requireAdmin, (req, res) => {
   db.courses.unshift(course);
   logAdminActivity(db, req.authUser.email, 'CREATE', 'course', course.id, `Added course: ${course.title}`);
   saveDB(db);
+  supabaseStore.upsertCourse(course);
   res.status(201).json({ success: true, course });
 });
 
@@ -908,6 +919,7 @@ app.put('/api/courses/:id', requireAdmin, (req, res) => {
   db.courses[idx] = { ...db.courses[idx], ...updates };
   logAdminActivity(db, req.authUser.email, 'UPDATE', 'course', req.params.id, `Updated course: ${db.courses[idx].title}`);
   saveDB(db);
+  supabaseStore.upsertCourse(db.courses[idx]);
   res.json({ success: true, course: db.courses[idx] });
 });
 
@@ -918,6 +930,7 @@ app.delete('/api/courses/:id', requireAdmin, (req, res) => {
   db.courses = db.courses.filter((c) => c.id !== target.id);
   logAdminActivity(db, req.authUser.email, 'DELETE', 'course', req.params.id, `Deleted course: ${target.title}`);
   saveDB(db);
+  supabaseStore.deleteCourse(target.courseId || target.id);
   res.json({ success: true, message: 'Course deleted successfully' });
 });
 
@@ -960,6 +973,7 @@ app.post('/api/scholarships', requireAdmin, (req, res) => {
   db.scholarships.unshift(scholarship);
   logAdminActivity(db, req.authUser.email, 'CREATE', 'scholarship', scholarship.id, `Added scholarship: ${scholarship.title}`);
   saveDB(db);
+  supabaseStore.upsertScholarship(scholarship);
   res.status(201).json({ success: true, scholarship });
 });
 
@@ -972,6 +986,7 @@ app.put('/api/scholarships/:id', requireAdmin, (req, res) => {
   db.scholarships[idx] = { ...db.scholarships[idx], ...updates };
   logAdminActivity(db, req.authUser.email, 'UPDATE', 'scholarship', req.params.id, `Updated scholarship: ${db.scholarships[idx].title}`);
   saveDB(db);
+  supabaseStore.upsertScholarship(db.scholarships[idx]);
   res.json({ success: true, scholarship: db.scholarships[idx] });
 });
 
@@ -982,6 +997,7 @@ app.delete('/api/scholarships/:id', requireAdmin, (req, res) => {
   db.scholarships = db.scholarships.filter((s) => s.id !== target.id);
   logAdminActivity(db, req.authUser.email, 'DELETE', 'scholarship', req.params.id, `Deleted scholarship: ${target.title}`);
   saveDB(db);
+  supabaseStore.deleteScholarship(target.scholarshipId || target.id);
   res.json({ success: true, message: 'Scholarship deleted successfully' });
 });
 
@@ -1024,6 +1040,7 @@ app.post('/api/internships', requireAdmin, (req, res) => {
   db.internships.unshift(internship);
   logAdminActivity(db, req.authUser.email, 'CREATE', 'internship', internship.id, `Added internship: ${internship.title}`);
   saveDB(db);
+  supabaseStore.upsertInternship(internship);
   res.status(201).json({ success: true, internship });
 });
 
@@ -1036,6 +1053,7 @@ app.put('/api/internships/:id', requireAdmin, (req, res) => {
   db.internships[idx] = { ...db.internships[idx], ...updates };
   logAdminActivity(db, req.authUser.email, 'UPDATE', 'internship', req.params.id, `Updated internship: ${db.internships[idx].title}`);
   saveDB(db);
+  supabaseStore.upsertInternship(db.internships[idx]);
   res.json({ success: true, internship: db.internships[idx] });
 });
 
@@ -1046,6 +1064,7 @@ app.delete('/api/internships/:id', requireAdmin, (req, res) => {
   db.internships = db.internships.filter((i) => i.id !== target.id);
   logAdminActivity(db, req.authUser.email, 'DELETE', 'internship', req.params.id, `Deleted internship: ${target.title}`);
   saveDB(db);
+  supabaseStore.deleteInternship(target.internshipId || target.id);
   res.json({ success: true, message: 'Internship deleted successfully' });
 });
 
@@ -1085,6 +1104,7 @@ app.post('/api/jobs', requireAdmin, (req, res) => {
   db.jobs.unshift(job);
   logAdminActivity(db, req.authUser.email, 'CREATE', 'job', job.id, `Added job: ${job.title}`);
   saveDB(db);
+  supabaseStore.upsertJob(job);
   res.status(201).json({ success: true, job });
 });
 
@@ -1097,6 +1117,7 @@ app.put('/api/jobs/:id', requireAdmin, (req, res) => {
   db.jobs[idx] = { ...db.jobs[idx], ...updates };
   logAdminActivity(db, req.authUser.email, 'UPDATE', 'job', req.params.id, `Updated job: ${db.jobs[idx].title}`);
   saveDB(db);
+  supabaseStore.upsertJob(db.jobs[idx]);
   res.json({ success: true, job: db.jobs[idx] });
 });
 
@@ -1107,6 +1128,7 @@ app.delete('/api/jobs/:id', requireAdmin, (req, res) => {
   db.jobs = db.jobs.filter((j) => j.id !== target.id);
   logAdminActivity(db, req.authUser.email, 'DELETE', 'job', req.params.id, `Deleted job: ${target.title}`);
   saveDB(db);
+  supabaseStore.deleteJob(target.jobId || target.placementId || target.id);
   res.json({ success: true, message: 'Placement deleted successfully' });
 });
 
@@ -1305,6 +1327,7 @@ app.post('/api/notifications', requireAdmin, (req, res) => {
   db.notifications.unshift(notif);
   logAdminActivity(db, req.authUser.email, 'CREATE', 'notification', notif.id, `Published notification: ${notif.title}`);
   saveDB(db);
+  supabaseStore.insertNotification(notif);
   res.status(201).json({ success: true, notification: notif });
 });
 
@@ -1500,6 +1523,7 @@ app.put('/api/website/content', requireAdmin, (req, res) => {
   };
   logAdminActivity(db, req.authUser.email, 'UPDATE', 'website_content', 'main', 'Updated public website CMS content');
   saveDB(db);
+  supabaseStore.upsertWebsiteContent(db.websiteContent);
   res.json({ success: true, content: db.websiteContent });
 });
 
@@ -1651,6 +1675,7 @@ app.post('/api/app-versions', requireAdmin, (req, res) => {
   db.appVersions = [entry, ...(db.appVersions || [])];
   logAdminActivity(db, req.authUser.email, 'PUBLISH', 'app_version', entry.version, `Published Android APK ${entry.version}`);
   saveDB(db);
+  supabaseStore.publishAppVersion(entry);
   res.status(201).json({ success: true, version: entry, current: entry });
 });
 
@@ -1697,6 +1722,7 @@ app.post('/api/contact', (req, res) => {
   };
   db.contactMessages = [entry, ...(db.contactMessages || [])];
   saveDB(db);
+  supabaseStore.insertContactMessage(entry);
   res.status(201).json({ success: true, message: 'Thank you! Your inquiry has been received.', contact: entry });
 });
 

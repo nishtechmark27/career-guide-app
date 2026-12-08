@@ -16,6 +16,7 @@ export const AdminLogin = ({ onBackToWebsite, onLoginSuccess, initialMode = 'log
     phone: ''
   });
   const [otp, setOtp] = useState('');
+  const [cooldown, setCooldown] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
@@ -23,14 +24,25 @@ export const AdminLogin = ({ onBackToWebsite, onLoginSuccess, initialMode = 'log
   useEffect(() => {
     setMode(initialMode);
     setStep('credentials');
+    setOtp('');
+    setCooldown(0);
     setError('');
     setInfo('');
   }, [initialMode]);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setInterval(() => {
+      setCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldown]);
 
   const switchMode = (nextMode) => {
     setMode(nextMode);
     setStep('credentials');
     setOtp('');
+    setCooldown(0);
     setError('');
     setInfo('');
   };
@@ -53,13 +65,23 @@ export const AdminLogin = ({ onBackToWebsite, onLoginSuccess, initialMode = 'log
         });
         if (res.success) {
           setStep('otp');
-          setInfo(`A 6-digit account activation OTP has been sent to ${cleanEmail}.`);
+          setCooldown(res.cooldownSeconds || 30);
+          setInfo(
+            res.emailSent
+              ? `A 6-digit account activation OTP has been emailed to ${cleanEmail}. Expires in 5 minutes.`
+              : `6-digit OTP generated for ${cleanEmail} (expires in 5 min). Check your email or server console if using Resend testing mode.`
+          );
         }
       } else {
         const res = await portalService.requestAdminOtp(cleanEmail, password);
         if (res.success) {
           setStep('otp');
-          setInfo(`A 6-digit verification code has been dispatched to ${cleanEmail}.`);
+          setCooldown(res.cooldownSeconds || 30);
+          setInfo(
+            res.emailSent
+              ? `A 6-digit verification code has been emailed to ${cleanEmail}. Expires in 5 minutes.`
+              : `6-digit OTP generated for ${cleanEmail} (expires in 5 min). Check your email or server console if using Resend testing mode.`
+          );
         }
       }
     } catch (err) {
@@ -88,11 +110,13 @@ export const AdminLogin = ({ onBackToWebsite, onLoginSuccess, initialMode = 'log
   };
 
   const handleResend = async () => {
+    if (cooldown > 0) return;
     setError('');
     setInfo('');
     try {
-      await portalService.resendAdminOtp(email.trim(), mode === 'register' ? 'registration' : 'login');
-      setInfo('A new 6-digit verification OTP has been dispatched.');
+      const res = await portalService.resendAdminOtp(email.trim(), mode === 'register' ? 'registration' : 'login');
+      setCooldown(res?.cooldownSeconds || 30);
+      setInfo('A new 6-digit verification OTP has been dispatched (previous codes invalidated).');
     } catch (err) {
       setError(err.message || 'Please wait before resending.');
     }
@@ -355,11 +379,23 @@ export const AdminLogin = ({ onBackToWebsite, onLoginSuccess, initialMode = 'log
                     : 'Verify & Open Dashboard'}
               </button>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px' }}>
-                <button type="button" onClick={handleResend} style={{ background: 'none', border: 'none', color: '#2563eb', fontWeight: 600, cursor: 'pointer' }}>
-                  Resend OTP
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px' }}>
+                <button
+                  type="button"
+                  onClick={handleResend}
+                  disabled={cooldown > 0}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: cooldown > 0 ? '#94a3b8' : '#2563eb',
+                    fontWeight: 600,
+                    cursor: cooldown > 0 ? 'not-allowed' : 'pointer'
+                  }}
+                >
+                  {cooldown > 0 ? `Resend OTP (${cooldown}s)` : 'Resend OTP'}
                 </button>
-                <button type="button" onClick={() => { setStep('credentials'); setError(''); }} style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer' }}>
+                <span style={{ fontSize: '12px', color: '#64748b' }}>Valid 5 min • Max 5 tries</span>
+                <button type="button" onClick={() => { setStep('credentials'); setOtp(''); setError(''); }} style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer' }}>
                   {isRegister ? 'Edit Details' : 'Change Email'}
                 </button>
               </div>
