@@ -1569,7 +1569,7 @@ app.get('/api/download/ios-profile', (req, res) => {
 let cachedGithubRelease = { fetchedAt: 0, data: null };
 
 const fetchLatestGithubRelease = async () => {
-  if (Date.now() - cachedGithubRelease.fetchedAt < 5 * 60 * 1000 && cachedGithubRelease.data) {
+  if (Date.now() - cachedGithubRelease.fetchedAt < 60 * 1000 && cachedGithubRelease.data) {
     return cachedGithubRelease.data;
   }
   try {

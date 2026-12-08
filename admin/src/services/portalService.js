@@ -6,15 +6,48 @@ const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 const safeSb = (queryOrPromise) => Promise.resolve(queryOrPromise).catch(() => ({ data: null, error: true }));
 
 export const DEFAULT_APP_VERSION = {
-  version: 'v1.0.26',
-  apk_url: 'https://github.com/nishtechmark27/career-guide-app/releases/download/v1.0.26/CareerGuide-v1.0.apk',
+  version: 'v1.0.27',
+  apk_url: 'https://github.com/nishtechmark27/career-guide-app/releases/download/v1.0.27/CareerGuide-v1.0.apk',
   ios_url: '',
   release_notes: 'Latest release with mandatory OTP verification and official portals.',
   file_size: '4.11 MB',
   min_android_version: 'Android 7.0 (API 24)+',
-  release_date: '2026-12-03',
+  release_date: '2026-12-08',
   is_download_enabled: true,
   is_current: true
+};
+
+let ghReleaseCache = { fetchedAt: 0, data: null };
+const fetchLatestGithubReleaseClient = async () => {
+  if (Date.now() - ghReleaseCache.fetchedAt < 60 * 1000 && ghReleaseCache.data) {
+    return ghReleaseCache.data;
+  }
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    const res = await fetch('https://api.github.com/repos/nishtechmark27/career-guide-app/releases/latest', {
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (!res.ok) return ghReleaseCache.data;
+    const rel = await res.json();
+    const apkAsset = (rel.assets || []).find((a) => a.name.toLowerCase().endsWith('.apk'));
+    if (rel?.tag_name && apkAsset?.browser_download_url) {
+      ghReleaseCache = {
+        fetchedAt: Date.now(),
+        data: {
+          version: rel.tag_name,
+          apk_url: apkAsset.browser_download_url,
+          file_size: `${(apkAsset.size / (1024 * 1024)).toFixed(2)} MB`,
+          release_date: (rel.published_at || new Date().toISOString()).split('T')[0]
+        }
+      };
+      return ghReleaseCache.data;
+    }
+  } catch {
+    // Ignore offline / rate limit errors cleanly
+  }
+  return ghReleaseCache.data;
 };
 
 const getAdminToken = () => localStorage.getItem('cg_admin_token') || '';
@@ -126,11 +159,21 @@ export const portalService = {
       return includeUnpublished ? result : result.filter((i) => i.isPublished !== false);
     };
 
-    const currentVersion =
+    let currentVersion =
       apiVers?.current ||
       (sbVers?.data || []).find((v) => v.is_current) ||
       sbVers?.data?.[0] ||
       DEFAULT_APP_VERSION;
+
+    // Even when reading a stale Supabase seed (e.g. v1.0.19), upgrade GitHub-hosted releases to latest live release
+    if (!currentVersion.storage_path && String(currentVersion.apk_url || '').includes('github.com/nishtechmark27/career-guide-app')) {
+      const latestGh = await fetchLatestGithubReleaseClient();
+      if (latestGh) {
+        currentVersion = { ...currentVersion, ...latestGh };
+      } else if (currentVersion.version === 'v1.0.19') {
+        currentVersion = { ...currentVersion, ...DEFAULT_APP_VERSION };
+      }
+    }
 
     return {
       jobs: mergeList(apiJobs?.jobs, sbJobs?.data, 'job_id'),
