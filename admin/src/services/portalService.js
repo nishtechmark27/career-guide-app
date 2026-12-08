@@ -6,13 +6,13 @@ const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 const safeSb = (queryOrPromise) => Promise.resolve(queryOrPromise).catch(() => ({ data: null, error: true }));
 
 export const DEFAULT_APP_VERSION = {
-  version: 'v1.0.19',
-  apk_url: 'https://github.com/nishtechmark27/career-guide-app/releases/download/v1.0.19/CareerGuide-v1.0.apk',
+  version: 'v1.0.26',
+  apk_url: 'https://github.com/nishtechmark27/career-guide-app/releases/download/v1.0.26/CareerGuide-v1.0.apk',
   ios_url: '',
   release_notes: 'Latest release with mandatory OTP verification and official portals.',
-  file_size: '4.23 MB',
+  file_size: '4.11 MB',
   min_android_version: 'Android 7.0 (API 24)+',
-  release_date: '2026-12-01',
+  release_date: '2026-12-03',
   is_download_enabled: true,
   is_current: true
 };

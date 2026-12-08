@@ -371,12 +371,12 @@ ON CONFLICT (email) DO NOTHING;
 
 INSERT INTO public.app_versions (version, apk_url, release_notes, file_size, min_android_version, release_date, is_download_enabled, is_current)
 SELECT
-    'v1.0.19',
-    'https://github.com/nishtechmark27/career-guide-app/releases/download/v1.0.19/CareerGuide-v1.0.apk',
+    'v1.0.26',
+    'https://github.com/nishtechmark27/career-guide-app/releases/download/v1.0.26/CareerGuide-v1.0.apk',
     'Latest production release with mandatory Email OTP security, personalized AI career matching, and verified official application portals.',
-    '4.23 MB',
+    '4.11 MB',
     'Android 7.0 (API 24)+',
-    '2026-12-01',
+    '2026-12-03',
     true,
     true
 WHERE NOT EXISTS (SELECT 1 FROM public.app_versions WHERE is_current = true);

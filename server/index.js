@@ -1566,10 +1566,58 @@ app.get('/api/download/ios-profile', (req, res) => {
   res.send(mobileConfig);
 });
 
-app.get('/api/app-versions', (req, res) => {
+let cachedGithubRelease = { fetchedAt: 0, data: null };
+
+const fetchLatestGithubRelease = async () => {
+  if (Date.now() - cachedGithubRelease.fetchedAt < 5 * 60 * 1000 && cachedGithubRelease.data) {
+    return cachedGithubRelease.data;
+  }
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    const res = await fetch('https://api.github.com/repos/nishtechmark27/career-guide-app/releases/latest', {
+      headers: { 'User-Agent': 'career-guide-portal' },
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (!res.ok) return cachedGithubRelease.data;
+    const rel = await res.json();
+    const apkAsset = (rel.assets || []).find((a) => a.name.toLowerCase().endsWith('.apk'));
+    if (rel?.tag_name && apkAsset?.browser_download_url) {
+      cachedGithubRelease = {
+        fetchedAt: Date.now(),
+        data: {
+          version: rel.tag_name,
+          apk_url: apkAsset.browser_download_url,
+          file_size: `${(apkAsset.size / (1024 * 1024)).toFixed(2)} MB`,
+          release_date: (rel.published_at || new Date().toISOString()).split('T')[0]
+        }
+      };
+      return cachedGithubRelease.data;
+    }
+  } catch {
+    // Fallback cleanly when offline or rate-limited
+  }
+  return cachedGithubRelease.data;
+};
+
+app.get('/api/app-versions', async (req, res) => {
   const db = getDB();
   const versions = db.appVersions || [];
-  const current = versions.find((v) => v.is_current) || versions[0] || null;
+  let current = versions.find((v) => v.is_current) || versions[0] || null;
+  // Automatically keep GitHub Release APK versions synchronized with latest CI build
+  if (current && !current.storage_path && String(current.apk_url || '').includes('github.com/nishtechmark27/career-guide-app')) {
+    const latestGh = await fetchLatestGithubRelease();
+    if (latestGh && latestGh.version !== current.version) {
+      current = {
+        ...current,
+        version: latestGh.version,
+        apk_url: latestGh.apk_url,
+        file_size: latestGh.file_size,
+        release_date: latestGh.release_date
+      };
+    }
+  }
   res.json({ success: true, current, versions });
 });
 
