@@ -51,22 +51,134 @@ const fetchLatestGithubReleaseClient = async () => {
 };
 
 const getAdminToken = () => localStorage.getItem('cg_admin_token') || '';
+const getAuthMode = () => localStorage.getItem('cg_admin_auth_mode') || 'express';
 
 const apiRequest = async (path, options = {}) => {
   const token = getAdminToken();
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(options.headers || {})
-    }
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token && !token.includes('.') ? {} : token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(options.headers || {})
+      }
+    });
+  } catch (networkErr) {
+    const err = new Error('Local backend offline');
+    err.isOffline = true;
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || `Request failed (${res.status})`);
   }
   return data;
+};
+
+const SUPABASE_TABLE_MAP = {
+  job: { table: 'placements', idCol: 'job_id' },
+  internship: { table: 'internships', idCol: 'internship_id' },
+  scholarship: { table: 'scholarships', idCol: 'scholarship_id' },
+  course: { table: 'courses', idCol: 'course_id' },
+  career: { table: 'careers', idCol: 'career_id' },
+  notification: { table: 'notifications', idCol: 'id' }
+};
+
+const buildSupabaseEntityRow = (entityType, item, resolvedId) => {
+  const id = resolvedId || item.id;
+  if (entityType === 'job') {
+    return {
+      job_id: id,
+      title: item.title,
+      company: item.company || '',
+      location: item.location || 'Pan-India',
+      salary: item.salary || 'Competitive',
+      official_url: item.officialUrl,
+      deadline: item.deadline || 'Open',
+      eligibility: item.eligibility || item.requirements || '',
+      description: item.roleOverview || '',
+      is_published: item.isPublished !== false
+    };
+  }
+  if (entityType === 'internship') {
+    return {
+      internship_id: id,
+      title: item.title,
+      company: item.company || '',
+      sector: item.sector || 'Private',
+      work_type: item.workType || 'Remote',
+      location: item.location || 'Remote',
+      stipend: item.stipend || 'Paid',
+      duration: item.duration || '3 months',
+      deadline: item.deadline || 'Open',
+      about: item.roleOverview || '',
+      official_url: item.officialUrl,
+      is_published: item.isPublished !== false
+    };
+  }
+  if (entityType === 'scholarship') {
+    return {
+      scholarship_id: id,
+      title: item.title,
+      provider: item.provider || '',
+      amount: item.amount || '',
+      deadline: item.deadline || 'Open',
+      eligibility: item.eligibility || '',
+      category: item.category || 'Government',
+      official_url: item.officialUrl,
+      is_published: item.isPublished !== false
+    };
+  }
+  if (entityType === 'course') {
+    return {
+      course_id: id,
+      title: item.title,
+      provider: item.provider || '',
+      instructor: item.instructor || '',
+      category: item.category || 'Computer Science',
+      level: item.level || 'Beginner',
+      pricing_type: item.pricingType || 'Free',
+      fees: item.fees || 'Free',
+      duration: item.duration || 'Self-paced',
+      about: item.about || '',
+      official_url: item.officialUrl,
+      is_published: item.isPublished !== false
+    };
+  }
+  if (entityType === 'career') {
+    return {
+      career_id: id,
+      title: item.title,
+      category: item.category || 'Tech',
+      description: item.tagline || item.overview?.description || '',
+      average_salary: item.salaryRange || '',
+      growth_rate: item.growthRate || '',
+      match_score: Number(item.matchPercent) || 85,
+      is_published: item.isPublished !== false
+    };
+  }
+  return {
+    title: item.title,
+    message: item.subtitle || item.message || '',
+    type: item.actionType || 'info',
+    badge: item.badge || 'Announcement',
+    is_published: item.isPublished !== false
+  };
+};
+
+const verifyAdminInSupabase = async (user) => {
+  if (user?.app_metadata?.role === 'admin' || user?.app_metadata?.role === 'super_admin') return true;
+  const { data } = await safeSb(
+    supabase.from('admin_users').select('id, is_active').eq('email', user?.email).eq('is_active', true).maybeSingle()
+  );
+  return Boolean(data?.id);
 };
 
 // Normalize fields between Supabase snake_case & Express camelCase
@@ -235,18 +347,73 @@ export const portalService = {
   },
 
   // ===========================================================================
-  // ADMIN AUTHENTICATION (Supabase Auth + Mandatory OTP Backend JWT)
+  // ADMIN AUTHENTICATION (Express JWT OR Serverless Supabase Auth + Email OTP)
   // ===========================================================================
   async requestAdminOtp(email, password) {
-    // Also sign into Supabase Auth if configured with matching admin credentials
-    await supabase.auth.signInWithPassword({ email, password }).catch(() => null);
-    return apiRequest('/api/auth/login/request-otp', {
-      method: 'POST',
-      body: JSON.stringify({ email, password })
-    });
+    try {
+      const res = await apiRequest('/api/auth/login/request-otp', {
+        method: 'POST',
+        body: JSON.stringify({ email, password })
+      });
+      localStorage.setItem('cg_admin_auth_mode', 'express');
+      await supabase.auth.signInWithPassword({ email, password }).catch(() => null);
+      return res;
+    } catch (err) {
+      if (!err.isOffline) throw err;
+      // Serverless Supabase Auth fallback when local Node backend is stopped
+      const pwRes = await supabase.auth.signInWithPassword({ email, password });
+      if (pwRes.error || !pwRes.data?.user) {
+        throw new Error('Invalid administrator email or password.');
+      }
+      const isAdmin = await verifyAdminInSupabase(pwRes.data.user);
+      await supabase.auth.signOut().catch(() => null);
+      if (!isAdmin) {
+        throw new Error('Access denied: Administrator privileges are required.');
+      }
+      const otpRes = await supabase.auth.signInWithOtp({
+        email,
+        options: { shouldCreateUser: false }
+      });
+      if (otpRes.error) {
+        throw new Error(otpRes.error.message || 'Unable to send verification OTP via Supabase.');
+      }
+      localStorage.setItem('cg_admin_auth_mode', 'supabase');
+      return {
+        success: true,
+        email,
+        emailSent: true,
+        deliveryChannel: 'supabase',
+        cooldownSeconds: 60
+      };
+    }
   },
 
   async verifyAdminOtp(email, otp) {
+    if (getAuthMode() === 'supabase') {
+      const { data, error } = await supabase.auth.verifyOtp({
+        email,
+        token: otp,
+        type: 'email'
+      });
+      if (error || !data?.session || !data?.user) {
+        throw new Error(error?.message || 'Invalid or expired OTP code.');
+      }
+      const isAdmin = await verifyAdminInSupabase(data.user);
+      if (!isAdmin) {
+        await supabase.auth.signOut().catch(() => null);
+        throw new Error('Access denied: Administrator privileges are required.');
+      }
+      const formattedUser = {
+        id: data.user.id,
+        name: data.user.user_metadata?.name || 'Platform Administrator',
+        email: data.user.email,
+        role: 'admin'
+      };
+      localStorage.setItem('cg_admin_token', data.session.access_token);
+      localStorage.setItem('cg_admin_user', JSON.stringify(formattedUser));
+      return { success: true, token: data.session.access_token, user: formattedUser };
+    }
+
     const res = await apiRequest('/api/auth/login/verify-otp', {
       method: 'POST',
       body: JSON.stringify({ email, otp })
@@ -262,6 +429,11 @@ export const portalService = {
   },
 
   async resendAdminOtp(email, purpose = 'login') {
+    if (getAuthMode() === 'supabase') {
+      const { error } = await supabase.auth.signInWithOtp({ email });
+      if (error) throw new Error(error.message || 'Please wait before requesting a new OTP.');
+      return { success: true, cooldownSeconds: 60, emailSent: true, deliveryChannel: 'supabase' };
+    }
     return apiRequest('/api/auth/resend-otp', {
       method: 'POST',
       body: JSON.stringify({ email, purpose })
@@ -269,10 +441,17 @@ export const portalService = {
   },
 
   async requestProfessionalAdminOtp(payload) {
-    return apiRequest('/api/auth/admin/register/request-otp', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
+    try {
+      const res = await apiRequest('/api/auth/admin/register/request-otp', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      localStorage.setItem('cg_admin_auth_mode', 'express');
+      return res;
+    } catch (err) {
+      if (!err.isOffline) throw err;
+      throw new Error('Creating new admin accounts requires the backend API or adding your user in Supabase Dashboard → Authentication & admin_users.');
+    }
   },
 
   async verifyProfessionalAdminOtp(email, otp) {
@@ -293,30 +472,63 @@ export const portalService = {
   async signOutAdmin() {
     localStorage.removeItem('cg_admin_token');
     localStorage.removeItem('cg_admin_user');
+    localStorage.removeItem('cg_admin_auth_mode');
     await supabase.auth.signOut().catch(() => null);
   },
 
   // ===========================================================================
-  // ADMIN DASHBOARD OPERATIONS
+  // ADMIN DASHBOARD OPERATIONS (Express + Serverless Supabase Fallback)
   // ===========================================================================
   async fetchAdminOverview() {
-    const [statsRes, usersRes, appsRes, logsRes, msgsRes] = await Promise.all([
-      apiRequest('/api/admin/stats'),
-      apiRequest('/api/admin/users'),
-      apiRequest('/api/applications'),
-      apiRequest('/api/admin/activity-logs'),
-      apiRequest('/api/contact')
-    ]);
-    return {
-      stats: statsRes.stats,
-      users: usersRes.users || [],
-      applications: appsRes.applications || [],
-      logs: logsRes.logs || [],
-      contactMessages: msgsRes.messages || []
-    };
+    try {
+      const [statsRes, usersRes, appsRes, logsRes, msgsRes] = await Promise.all([
+        apiRequest('/api/admin/stats'),
+        apiRequest('/api/admin/users'),
+        apiRequest('/api/applications'),
+        apiRequest('/api/admin/activity-logs'),
+        apiRequest('/api/contact')
+      ]);
+      return {
+        stats: statsRes.stats,
+        users: usersRes.users || [],
+        applications: appsRes.applications || [],
+        logs: logsRes.logs || [],
+        contactMessages: msgsRes.messages || []
+      };
+    } catch (err) {
+      if (!err.isOffline) throw err;
+      const [stuRes, appsRes, logsRes, msgsRes] = await Promise.all([
+        safeSb(supabase.from('student_profiles').select('*').order('created_at', { ascending: false })),
+        safeSb(supabase.from('applications').select('*').order('created_at', { ascending: false })),
+        safeSb(supabase.from('admin_activity_logs').select('*').order('created_at', { ascending: false }).limit(50)),
+        safeSb(supabase.from('contact_messages').select('*').order('created_at', { ascending: false }))
+      ]);
+      const users = (stuRes?.data || []).map((u) => ({
+        id: u.id,
+        name: u.full_name || u.name || 'Student',
+        email: u.email,
+        role: 'student',
+        isActive: u.is_active !== false,
+        stream: u.stream || u.branch || 'General',
+        educationLevel: u.education_level || 'Undergraduate',
+        joinDate: (u.created_at || '').split('T')[0]
+      }));
+      return {
+        stats: {
+          totalUsers: users.length,
+          totalApplications: (appsRes?.data || []).length,
+          databaseStatus: 'Supabase Cloud (Serverless)',
+          verifiedLinksRatio: '100% Verified Official'
+        },
+        users,
+        applications: appsRes?.data || [],
+        logs: logsRes?.data || [],
+        contactMessages: msgsRes?.data || []
+      };
+    }
   },
 
-  // Generic Opportunity / Career CRUD (syncs Express + Supabase)
+  // Generic Opportunity / Career CRUD (syncs Express + Supabase, or runs serverless on Supabase)
   async saveEntity(entityType, item, isEdit = false) {
     const endpointMap = {
       job: '/api/jobs',
@@ -326,104 +538,43 @@ export const portalService = {
       career: '/api/careers',
       notification: '/api/notifications'
     };
-    const sbTableMap = {
-      job: 'placements',
-      internship: 'internships',
-      scholarship: 'scholarships',
-      course: 'courses',
-      career: 'careers',
-      notification: 'notifications'
-    };
+    const meta = SUPABASE_TABLE_MAP[entityType];
+    const generatedId = item.id || `${entityType}-${Date.now()}`;
+    const sbRow = buildSupabaseEntityRow(entityType, item, generatedId);
 
-    const base = endpointMap[entityType];
-    const url = isEdit ? `${base}/${item.id}` : base;
-    const method = isEdit ? 'PUT' : 'POST';
-    const res = await apiRequest(url, { method, body: JSON.stringify(item) });
+    try {
+      const base = endpointMap[entityType];
+      const url = isEdit ? `${base}/${item.id}` : base;
+      const method = isEdit ? 'PUT' : 'POST';
+      const res = await apiRequest(url, { method, body: JSON.stringify(item) });
 
-    // Attempt Supabase sync in parallel when admin session is authenticated
-    const sbTable = sbTableMap[entityType];
-    if (sbTable) {
-      if (entityType === 'job') {
-        const row = {
-          job_id: res.job?.id || item.id,
-          title: item.title,
-          company: item.company,
-          location: item.location || 'Pan-India',
-          salary: item.salary || 'Competitive',
-          official_url: item.officialUrl,
-          deadline: item.deadline || 'Open',
-          eligibility: item.eligibility || item.requirements || '',
-          description: item.roleOverview || '',
-          is_published: item.isPublished !== false
-        };
-        await safeSb(supabase.from(sbTable).upsert(row, { onConflict: 'job_id' }));
-      } else if (entityType === 'internship') {
-        const row = {
-          internship_id: res.internship?.id || item.id,
-          title: item.title,
-          company: item.company,
-          sector: item.sector || 'Private',
-          work_type: item.workType || 'Remote',
-          location: item.location || 'Remote',
-          stipend: item.stipend || 'Paid',
-          duration: item.duration || '3 months',
-          deadline: item.deadline || 'Open',
-          about: item.roleOverview || '',
-          official_url: item.officialUrl,
-          is_published: item.isPublished !== false
-        };
-        await safeSb(supabase.from(sbTable).upsert(row, { onConflict: 'internship_id' }));
-      } else if (entityType === 'scholarship') {
-        const row = {
-          scholarship_id: res.scholarship?.id || item.id,
-          title: item.title,
-          provider: item.provider,
-          amount: item.amount,
-          deadline: item.deadline || 'Open',
-          eligibility: item.eligibility || '',
-          category: item.category || 'Government',
-          official_url: item.officialUrl,
-          is_published: item.isPublished !== false
-        };
-        await safeSb(supabase.from(sbTable).upsert(row, { onConflict: 'scholarship_id' }));
-      } else if (entityType === 'course') {
-        const row = {
-          course_id: res.course?.id || item.id,
-          title: item.title,
-          provider: item.provider,
-          instructor: item.instructor || '',
-          category: item.category || 'Computer Science',
-          level: item.level || 'Beginner',
-          pricing_type: item.pricingType || 'Free',
-          fees: item.fees || 'Free',
-          duration: item.duration || 'Self-paced',
-          about: item.about || '',
-          official_url: item.officialUrl,
-          is_published: item.isPublished !== false
-        };
-        await safeSb(supabase.from(sbTable).upsert(row, { onConflict: 'course_id' }));
-      } else if (entityType === 'career') {
-        const row = {
-          career_id: res.career?.id || item.id,
-          title: item.title,
-          category: item.category || 'Tech',
-          description: item.tagline || item.overview?.description || '',
-          average_salary: item.salaryRange || '',
-          growth_rate: item.growthRate || '',
-          match_score: Number(item.matchPercent) || 85,
-          is_published: item.isPublished !== false
-        };
-        await safeSb(supabase.from(sbTable).upsert(row, { onConflict: 'career_id' }));
-      } else if (entityType === 'notification') {
-        await safeSb(
-          supabase
-            .from(sbTable)
-            .insert([{ title: item.title, message: item.subtitle, type: item.badge || 'Announcement', is_published: item.isPublished !== false }])
-        );
+      if (meta) {
+        const resEntity = res.job || res.internship || res.scholarship || res.course || res.career;
+        const syncRow = buildSupabaseEntityRow(entityType, item, resEntity?.id || generatedId);
+        if (entityType === 'notification') {
+          await safeSb(supabase.from(meta.table).insert([syncRow]));
+        } else {
+          await safeSb(supabase.from(meta.table).upsert(syncRow, { onConflict: meta.idCol }));
+        }
       }
+      return res;
+    } catch (err) {
+      if (!err.isOffline || !meta) throw err;
+      if (entityType === 'notification') {
+        const op = isEdit
+          ? supabase.from(meta.table).update(sbRow).eq('id', item.id).select()
+          : supabase.from(meta.table).insert([sbRow]).select();
+        const { data, error } = await op;
+        if (error) throw new Error(error.message);
+        return { success: true, notification: data?.[0] || sbRow };
+      }
+      const { data, error } = await supabase
+        .from(meta.table)
+        .upsert(sbRow, { onConflict: meta.idCol })
+        .select();
+      if (error) throw new Error(error.message);
+      return { success: true, [entityType]: data?.[0] || sbRow };
     }
-
-    return res;
   },
 
   async deleteEntity(entityType, id) {
@@ -435,16 +586,35 @@ export const portalService = {
       career: '/api/careers',
       notification: '/api/notifications'
     };
-    const res = await apiRequest(`${endpointMap[entityType]}/${id}`, { method: 'DELETE' });
-    return res;
+    const meta = SUPABASE_TABLE_MAP[entityType];
+    try {
+      const res = await apiRequest(`${endpointMap[entityType]}/${id}`, { method: 'DELETE' });
+      if (meta) {
+        await safeSb(supabase.from(meta.table).delete().eq(meta.idCol, id));
+      }
+      return res;
+    } catch (err) {
+      if (!err.isOffline || !meta) throw err;
+      const { error } = await supabase.from(meta.table).delete().eq(meta.idCol, id);
+      if (error) throw new Error(error.message);
+      return { success: true };
+    }
   },
 
   async updateWebsiteContent(content) {
-    await safeSb(supabase.from('website_content').upsert({ ...content, id: 'main' }));
-    return apiRequest('/api/website/content', {
-      method: 'PUT',
-      body: JSON.stringify(content)
-    });
+    const cleanRow = { ...content, id: 'main', updated_at: new Date().toISOString() };
+    try {
+      await safeSb(supabase.from('website_content').upsert(cleanRow, { onConflict: 'id' }));
+      return await apiRequest('/api/website/content', {
+        method: 'PUT',
+        body: JSON.stringify(content)
+      });
+    } catch (err) {
+      if (!err.isOffline) throw err;
+      const { data, error } = await supabase.from('website_content').upsert(cleanRow, { onConflict: 'id' }).select();
+      if (error) throw new Error(error.message);
+      return { success: true, content: data?.[0] || cleanRow };
+    }
   },
 
   async uploadApkToSupabase(file, version) {
@@ -464,43 +634,88 @@ export const portalService = {
   },
 
   async publishAppVersion(payload) {
-    await safeSb(supabase.from('app_versions').insert([payload]));
-    return apiRequest('/api/app-versions', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
+    try {
+      await safeSb(supabase.from('app_versions').insert([payload]));
+      return await apiRequest('/api/app-versions', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+    } catch (err) {
+      if (!err.isOffline) throw err;
+      if (payload.is_current !== false) {
+        await safeSb(supabase.from('app_versions').update({ is_current: false }).eq('is_current', true));
+      }
+      const { data, error } = await supabase.from('app_versions').insert([payload]).select();
+      if (error) throw new Error(error.message);
+      return { success: true, version: data?.[0] || payload, current: data?.[0] || payload };
+    }
   },
 
   async updateAppVersion(id, updates) {
-    return apiRequest(`/api/app-versions/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify(updates)
-    });
+    try {
+      return await apiRequest(`/api/app-versions/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify(updates)
+      });
+    } catch (err) {
+      if (!err.isOffline) throw err;
+      const { data, error } = await supabase.from('app_versions').update(updates).eq('id', id).select();
+      if (error) throw new Error(error.message);
+      return { success: true, version: data?.[0] };
+    }
   },
 
   async toggleStudentStatus(id, isActive) {
-    return apiRequest(`/api/admin/users/${id}/status`, {
-      method: 'PUT',
-      body: JSON.stringify({ isActive })
-    });
+    try {
+      return await apiRequest(`/api/admin/users/${id}/status`, {
+        method: 'PUT',
+        body: JSON.stringify({ isActive })
+      });
+    } catch (err) {
+      if (!err.isOffline) throw err;
+      const { error } = await supabase.from('student_profiles').update({ is_active: isActive }).eq('id', id);
+      if (error) throw new Error(error.message);
+      return { success: true };
+    }
   },
 
   async updateApplicationStatus(id, status, notes) {
-    return apiRequest(`/api/applications/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify({ status, notes })
-    });
+    try {
+      return await apiRequest(`/api/applications/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ status, notes })
+      });
+    } catch (err) {
+      if (!err.isOffline) throw err;
+      const { error } = await supabase.from('applications').update({ status, notes }).eq('id', id);
+      if (error) throw new Error(error.message);
+      return { success: true };
+    }
   },
 
   async updateContactStatus(id, status) {
-    return apiRequest(`/api/contact/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify({ status })
-    });
+    try {
+      return await apiRequest(`/api/contact/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ status })
+      });
+    } catch (err) {
+      if (!err.isOffline) throw err;
+      const { error } = await supabase.from('contact_messages').update({ status }).eq('id', id);
+      if (error) throw new Error(error.message);
+      return { success: true };
+    }
   },
 
   async deleteContactMessage(id) {
-    return apiRequest(`/api/contact/${id}`, { method: 'DELETE' });
+    try {
+      return await apiRequest(`/api/contact/${id}`, { method: 'DELETE' });
+    } catch (err) {
+      if (!err.isOffline) throw err;
+      const { error } = await supabase.from('contact_messages').delete().eq('id', id);
+      if (error) throw new Error(error.message);
+      return { success: true };
+    }
   }
 };
 
