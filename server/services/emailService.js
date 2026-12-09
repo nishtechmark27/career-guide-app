@@ -8,11 +8,13 @@ const getResendClient = () => {
   return new Resend(apiKey);
 };
 
+const isPlaceholder = (val) => /yourgmail|your16char|placeholder|example\.com/i.test(String(val || ''));
+
 const getSmtpTransporter = () => {
   const host = process.env.SMTP_HOST;
   const user = process.env.SMTP_USER;
   const pass = process.env.SMTP_PASS;
-  if (!host || !user || !pass) return null;
+  if (!host || !user || !pass || isPlaceholder(user) || isPlaceholder(pass)) return null;
 
   const port = Number(process.env.SMTP_PORT || 587);
   return nodemailer.createTransport({
