@@ -87,6 +87,7 @@ export default function App() {
       const hash = window.location.hash.toLowerCase();
       const wantsAdmin = path.startsWith('/admin') || hash.startsWith('#admin') || hash.startsWith('#/admin');
       if (wantsAdmin) {
+        setLoginMode(hash === '#admin-register' || hash === '#/admin-register' ? 'register' : 'login');
         setView(adminUser ? 'admin' : 'login');
       } else if (view !== 'website' && (!hash || hash === '#home')) {
         setView('website');
