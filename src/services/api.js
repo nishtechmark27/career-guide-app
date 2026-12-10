@@ -2,11 +2,11 @@ import { supabase } from '../utils/supabase';
 
 // Production-ready API service with Cloud Express + Serverless Supabase Fallback
 
-const rawEnvApiUrl = import.meta.env.VITE_API_URL || '';
-const API_BASE_URL =
-  import.meta.env.PROD && /localhost|127\.0\.0\.1/i.test(rawEnvApiUrl)
-    ? ''
-    : (rawEnvApiUrl || (import.meta.env.DEV ? 'http://localhost:5000' : ''));
+const DEFAULT_PROD_API_URL = 'https://career-guide-api-production.up.railway.app';
+const rawEnvApiUrl = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+const API_BASE_URL = import.meta.env.PROD
+  ? (/localhost|127\.0\.0\.1/i.test(rawEnvApiUrl) || !rawEnvApiUrl ? DEFAULT_PROD_API_URL : rawEnvApiUrl)
+  : (rawEnvApiUrl || 'http://localhost:5000');
 
 const getHeaders = () => {
   const token = localStorage.getItem('cg_token');
@@ -86,7 +86,7 @@ export const api = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
-      }, 3500);
+      }, 15000);
       localStorage.setItem('cg_mobile_auth_mode', 'express');
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || fallbackError);

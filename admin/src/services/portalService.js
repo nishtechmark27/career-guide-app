@@ -1,10 +1,10 @@
 import { supabase } from '../utils/supabase';
 
-const rawEnvApi = import.meta.env.VITE_API_URL || '';
-const API_BASE =
-  import.meta.env.PROD && /localhost|127\.0\.0\.1/i.test(rawEnvApi)
-    ? ''
-    : (rawEnvApi || (import.meta.env.DEV ? 'http://localhost:5000' : ''));
+const DEFAULT_PROD_API = 'https://career-guide-api-production.up.railway.app';
+const rawEnvApi = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+const API_BASE = import.meta.env.PROD
+  ? (/localhost|127\.0\.0\.1/i.test(rawEnvApi) || !rawEnvApi ? DEFAULT_PROD_API : rawEnvApi)
+  : (rawEnvApi || 'http://localhost:5000');
 
 // Supabase PostgrestFilterBuilder implements .then() (not .catch()), so wrap safely as a real Promise
 const safeSb = (queryOrPromise) => Promise.resolve(queryOrPromise).catch(() => ({ data: null, error: true }));
@@ -65,13 +65,13 @@ const getAuthMode = () => localStorage.getItem('cg_admin_auth_mode') || 'express
 
 const apiRequest = async (path, options = {}) => {
   if (!API_BASE) {
-    const err = new Error('Serverless mode active');
+    const err = new Error('Backend API URL is not configured.');
     err.isOffline = true;
     throw err;
   }
   const token = getAdminToken();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3000);
+  const timer = setTimeout(() => controller.abort(), 20000);
   let res;
   try {
     res = await fetch(`${API_BASE}${path}`, {
@@ -84,7 +84,12 @@ const apiRequest = async (path, options = {}) => {
       }
     });
   } catch (networkErr) {
-    const err = new Error('Local backend offline');
+    const isTimeout = networkErr?.name === 'AbortError';
+    const err = new Error(
+      isTimeout
+        ? 'Backend server timed out while processing your request. Please try again.'
+        : 'Backend unavailable. Could not connect to the server right now.'
+    );
     err.isOffline = true;
     throw err;
   } finally {
@@ -92,7 +97,9 @@ const apiRequest = async (path, options = {}) => {
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+    const err = new Error(data.error || data.message || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
   }
   return data;
 };
@@ -456,17 +463,12 @@ export const portalService = {
   },
 
   async requestProfessionalAdminOtp(payload) {
-    try {
-      const res = await apiRequest('/api/auth/admin/register/request-otp', {
-        method: 'POST',
-        body: JSON.stringify(payload)
-      });
-      localStorage.setItem('cg_admin_auth_mode', 'express');
-      return res;
-    } catch (err) {
-      if (!err.isOffline) throw err;
-      throw new Error('Creating new admin accounts requires the backend API or adding your user in Supabase Dashboard → Authentication & admin_users.');
-    }
+    const res = await apiRequest('/api/auth/admin/register/request-otp', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    localStorage.setItem('cg_admin_auth_mode', 'express');
+    return res;
   },
 
   async verifyProfessionalAdminOtp(email, otp) {
@@ -477,6 +479,7 @@ export const portalService = {
     if (res.user?.role !== 'admin') {
       throw new Error('Administrator account activation failed.');
     }
+    localStorage.setItem('cg_admin_auth_mode', 'express');
     if (res.token) {
       localStorage.setItem('cg_admin_token', res.token);
       localStorage.setItem('cg_admin_user', JSON.stringify(res.user));

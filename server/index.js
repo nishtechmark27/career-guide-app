@@ -8,7 +8,7 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import jwt from 'jsonwebtoken';
 import { getDB, saveDB } from './db.js';
-import { supabaseServer } from './config/supabase.js';
+import { supabaseServer, verifyPasswordViaSupabaseAuth } from './config/supabase.js';
 import { supabaseStore } from './supabaseStore.js';
 import { hashOtp, generate6DigitOtp, sendOTPEmail } from './services/emailService.js';
 
@@ -45,6 +45,7 @@ app.use(
       if (!origin) return callback(null, true);
       if (configuredOrigins.includes('*') || configuredOrigins.includes(origin)) return callback(null, true);
       if (/^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin)) return callback(null, true);
+      if (/^https:\/\/[a-z0-9-]+\.netlify\.app$/i.test(origin)) return callback(null, true);
       if (/^https:\/\/nishtechmark27\.github\.io$/i.test(origin)) return callback(null, true);
       if (/^(capacitor|ionic):\/\/localhost$/i.test(origin)) return callback(null, true);
       if (process.env.NODE_ENV !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+)(:\d+)?$/i.test(origin)) {
@@ -192,8 +193,21 @@ const getAuthUserFromHeader = (req) => {
     const decoded = jwt.verify(token, JWT_SECRET);
     const db = getDB();
     const user = db.users.find((u) => u.id === decoded.userId || u.email === decoded.email);
-    if (!user || user.isActive === false) return null;
-    return user;
+    if (user) {
+      if (user.isActive === false) return null;
+      return user;
+    }
+    // Survive container restarts when stateless JWT was issued before restart
+    if (decoded?.email && decoded?.role) {
+      return {
+        id: decoded.userId,
+        email: decoded.email,
+        role: decoded.role,
+        name: decoded.email.split('@')[0],
+        isActive: true
+      };
+    }
+    return null;
   } catch {
     return null;
   }
@@ -235,6 +249,8 @@ const formatUserResponse = (user) => ({
   email: user.email,
   phone: user.phone || '',
   role: user.role || 'student',
+  designation: user.designation || null,
+  organization: user.organization || null,
   avatar: user.avatar || null,
   isActive: user.isActive !== false,
   educationLevel: user.educationLevel || 'Undergraduate',
@@ -333,13 +349,115 @@ app.get('/api/health', async (req, res) => {
 // 2. MANDATORY OTP-BASED AUTHENTICATION & STUDENT PROFILES
 // -----------------------------------------------------------------------------
 
+// Ephemeral RAM-only store for pending registration passwords during 5-min OTP verification (never persisted to disk)
+const pendingAuthPasswords = new Map();
+const setPendingAuthPassword = (email, password) => {
+  pendingAuthPasswords.set(email, { password, expiresAt: Date.now() + 10 * 60 * 1000 });
+};
+const takePendingAuthPassword = (email) => {
+  const entry = pendingAuthPasswords.get(email);
+  pendingAuthPasswords.delete(email);
+  if (!entry || Date.now() > entry.expiresAt) return null;
+  return entry.password;
+};
+
+const syncRegisteredUserToSupabase = async (user, plainPassword) => {
+  const cleanEmail = user.email.toLowerCase().trim();
+  const assignedRole = user.role === 'admin' ? 'admin' : 'student';
+  let sbUserId = null;
+
+  // 1. Sync to Supabase Auth when password is available so logins survive container restarts
+  if (plainPassword && supabaseServer?.auth?.admin) {
+    try {
+      const { data: created, error: createErr } = await supabaseServer.auth.admin.createUser({
+        email: cleanEmail,
+        password: String(plainPassword),
+        email_confirm: true,
+        app_metadata: { role: assignedRole },
+        user_metadata: {
+          name: user.name,
+          phone: user.phone || '',
+          designation: user.designation || undefined,
+          organization: user.organization || undefined,
+          educationLevel: user.educationLevel,
+          college: user.college,
+          stream: user.stream
+        }
+      });
+      if (!createErr && created?.user?.id) {
+        sbUserId = created.user.id;
+      } else if (createErr && /already.*registered|already exists/i.test(createErr.message || '')) {
+        const { data: listData } = await supabaseServer.auth.admin.listUsers({ page: 1, perPage: 1000 });
+        const existingAuth = (listData?.users || []).find((u) => u.email?.toLowerCase() === cleanEmail);
+        if (existingAuth?.id) {
+          sbUserId = existingAuth.id;
+          await supabaseServer.auth.admin.updateUserById(existingAuth.id, {
+            password: String(plainPassword),
+            email_confirm: true,
+            app_metadata: { ...(existingAuth.app_metadata || {}), role: assignedRole },
+            user_metadata: { ...(existingAuth.user_metadata || {}), name: user.name, phone: user.phone || '' }
+          });
+        }
+      } else if (createErr) {
+        console.error('[SUPABASE auth.admin.createUser ERROR]:', createErr.message);
+      }
+    } catch (authErr) {
+      console.error('[SUPABASE Auth sync exception]:', authErr?.message || authErr);
+    }
+  }
+
+  // 2. Sync to Supabase admin_users or student_profiles without silently swallowing database errors
+  if (assignedRole === 'admin') {
+    const { error: adminErr } = await supabaseServer
+      .from('admin_users')
+      .upsert(
+        {
+          ...(sbUserId ? { user_id: sbUserId } : {}),
+          email: cleanEmail,
+          full_name: user.name,
+          role: 'admin',
+          is_active: true,
+          updated_at: new Date().toISOString()
+        },
+        { onConflict: 'email' }
+      );
+    if (adminErr) {
+      console.error('[SUPABASE admin_users upsert ERROR]:', adminErr.message);
+      return { ok: false, error: 'Database configuration error while saving administrator account.' };
+    }
+  } else {
+    const { error: stuErr } = await supabaseServer
+      .from('student_profiles')
+      .upsert(
+        {
+          ...(sbUserId ? { user_id: sbUserId } : {}),
+          email: cleanEmail,
+          full_name: user.name,
+          phone: user.phone || '',
+          education_level: user.educationLevel || 'Undergraduate',
+          college: user.college || 'University / College',
+          stream: user.stream || 'Computer Science',
+          is_active: true,
+          updated_at: new Date().toISOString()
+        },
+        { onConflict: 'email' }
+      );
+    if (stuErr) {
+      console.error('[SUPABASE student_profiles upsert ERROR]:', stuErr.message);
+    }
+  }
+
+  return { ok: true, supabaseUserId: sbUserId };
+};
+
 const dispatchOtpEmailResponse = async (res, db, otpRecordId, cleanEmail, purpose, otp, successMessage) => {
   const emailResult = await sendOTPEmail(cleanEmail, otp, purpose);
   if (process.env.NODE_ENV === 'production' && !emailResult?.sent) {
     db.otpVerifications = (db.otpVerifications || []).filter((o) => o.id !== otpRecordId);
     saveDB(db);
+    const reason = emailResult?.error ? `: ${emailResult.error}` : '. Verify EMAIL_FROM or configure SMTP credentials on the backend.';
     return res.status(502).json({
-      error: 'Unable to deliver OTP email. Verify your Resend sender domain (EMAIL_FROM) or configure SMTP credentials (SMTP_HOST/USER/PASS) on the backend.'
+      error: `OTP email delivery failed${reason}`
     });
   }
   return res.json({
@@ -374,9 +492,21 @@ const handleOtpRegistrationRequest = async (req, res, { role = 'student', extraD
     }
 
     const db = getDB();
-    const existing = db.users.find((u) => u.email.toLowerCase() === cleanEmail);
-    if (existing) {
-      return res.status(400).json({ error: 'Unable to complete registration with this email. Please log in or try another email.' });
+    const existingLocal = db.users.find((u) => u.email.toLowerCase() === cleanEmail);
+    if (existingLocal) {
+      return res.status(400).json({ error: 'Email is already registered. Please log in instead.' });
+    }
+
+    // Check Supabase admin_users & student_profiles so restarts don't create duplicates
+    const [sbAdminRes, sbStudentRes] = await Promise.all([
+      supabaseServer.from('admin_users').select('id').eq('email', cleanEmail).maybeSingle(),
+      supabaseServer.from('student_profiles').select('id').eq('email', cleanEmail).maybeSingle()
+    ]);
+    if (sbAdminRes?.error && sbStudentRes?.error) {
+      console.error('[SUPABASE duplicate lookup ERROR]:', sbAdminRes.error.message, sbStudentRes.error.message);
+    }
+    if (sbAdminRes?.data?.id || sbStudentRes?.data?.id) {
+      return res.status(400).json({ error: 'Email is already registered. Please log in instead.' });
     }
 
     // Rate limiting: 30-second cooldown
@@ -398,6 +528,7 @@ const handleOtpRegistrationRequest = async (req, res, { role = 'student', extraD
 
     // Hash password immediately so plaintext password is never persisted even temporarily
     const passwordHash = bcrypt.hashSync(String(password), 10);
+    setPendingAuthPassword(cleanEmail, String(password));
 
     // Generate 6-digit OTP and store SHA-256 hash
     const otp = generate6DigitOtp();
@@ -476,10 +607,47 @@ app.post('/api/auth/login/request-otp', authRateLimit, async (req, res) => {
 
     const cleanEmail = email.toLowerCase().trim();
     const db = getDB();
-    const user = db.users.find((u) => u.email.toLowerCase() === cleanEmail);
+    let user = db.users.find((u) => u.email.toLowerCase() === cleanEmail);
 
-    // Never reveal whether email exists; always verify password safely
-    if (!user || !verifyAndUpgradePassword(db, user, String(password))) {
+    // If Railway restarted and wiped ephemeral database.json, hydrate user via Supabase Auth + admin_users / student_profiles
+    if (!user) {
+      const sbAuthUser = await verifyPasswordViaSupabaseAuth(cleanEmail, String(password));
+      if (sbAuthUser) {
+        const [{ data: adminRow }, { data: studentRow }] = await Promise.all([
+          supabaseServer.from('admin_users').select('*').eq('email', cleanEmail).maybeSingle(),
+          supabaseServer.from('student_profiles').select('*').eq('email', cleanEmail).maybeSingle()
+        ]);
+        const isSbAdmin = Boolean(
+          adminRow?.is_active !== false &&
+          (adminRow || sbAuthUser.app_metadata?.role === 'admin' || sbAuthUser.app_metadata?.role === 'super_admin')
+        );
+        const isActive = isSbAdmin
+          ? adminRow?.is_active !== false
+          : studentRow?.is_active !== false;
+        user = {
+          id: sbAuthUser.id || `usr_${Date.now()}`,
+          name: adminRow?.full_name || studentRow?.full_name || sbAuthUser.user_metadata?.name || cleanEmail.split('@')[0],
+          email: cleanEmail,
+          phone: studentRow?.phone || sbAuthUser.user_metadata?.phone || '',
+          password: bcrypt.hashSync(String(password), 10),
+          role: isSbAdmin ? 'admin' : 'student',
+          isActive,
+          designation: sbAuthUser.user_metadata?.designation || null,
+          organization: sbAuthUser.user_metadata?.organization || null,
+          educationLevel: studentRow?.education_level || sbAuthUser.user_metadata?.educationLevel || (isSbAdmin ? 'Professional' : 'Undergraduate'),
+          college: studentRow?.college || sbAuthUser.user_metadata?.college || 'University / College',
+          stream: studentRow?.stream || sbAuthUser.user_metadata?.stream || 'Computer Science',
+          joinDate: new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+          avatar: null
+        };
+        db.users.push(user);
+        saveDB(db);
+      }
+    } else if (!verifyAndUpgradePassword(db, user, String(password))) {
+      return res.status(401).json({ error: 'Invalid email or password.' });
+    }
+
+    if (!user) {
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
 
@@ -628,19 +796,18 @@ const verifyOtpAndAuthenticate = async (email, otp, preferredPurpose = null) => 
       joinDate: new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
       avatar: null
     };
+    const plainPassword = takePendingAuthPassword(cleanEmail);
+    const syncRes = await syncRegisteredUserToSupabase(user, plainPassword);
+    if (!syncRes.ok) {
+      return {
+        status: 500,
+        error: syncRes.error || 'Database configuration error while creating account.'
+      };
+    }
+
     db.users.push(user);
     if (assignedRole === 'admin') {
       logAdminActivity(db, cleanEmail, 'CREATE', 'admin_account', user.id, `Registered professional administrator: ${user.name} (${reg.designation || 'Admin'})`);
-      try {
-        await supabaseServer.from('admin_users').upsert({
-          email: cleanEmail,
-          full_name: user.name,
-          role: 'admin',
-          is_active: true
-        }, { onConflict: 'email' });
-      } catch {
-        // Supabase admin_users table will sync once website-admin-migration.sql & SUPABASE_SECRET_KEY are active
-      }
     }
   }
 
