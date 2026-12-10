@@ -13,8 +13,7 @@ export const AdminLogin = ({ onBackToWebsite, onLoginSuccess, initialMode = 'log
     name: '',
     designation: '',
     organization: '',
-    phone: '',
-    adminAccessKey: ''
+    phone: ''
   });
   const [otp, setOtp] = useState('');
   const [cooldown, setCooldown] = useState(0);
@@ -61,7 +60,6 @@ export const AdminLogin = ({ onBackToWebsite, onLoginSuccess, initialMode = 'log
           designation: regForm.designation.trim(),
           organization: regForm.organization.trim(),
           phone: regForm.phone.trim(),
-          adminAccessKey: regForm.adminAccessKey.trim() || undefined,
           email: cleanEmail,
           password
         });
@@ -345,21 +343,6 @@ export const AdminLogin = ({ onBackToWebsite, onLoginSuccess, initialMode = 'log
                   onChange={(e) => setPassword(e.target.value)}
                 />
               </div>
-
-              {isRegister && (
-                <div>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
-                    <KeyRound size={14} color="#7c3aed" /> Institutional Authorization Key
-                  </label>
-                  <input
-                    type="password"
-                    className="input-field"
-                    placeholder="Enter ADMIN_REGISTRATION_CODE (required in production)"
-                    value={regForm.adminAccessKey}
-                    onChange={(e) => setRegForm({ ...regForm, adminAccessKey: e.target.value })}
-                  />
-                </div>
-              )}
 
               <button type="submit" className="btn btn-primary" disabled={loading} style={{ width: '100%', padding: '13px', marginTop: '4px' }}>
                 {loading
