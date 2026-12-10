@@ -4,6 +4,14 @@
 
 [build.environment]
   NODE_VERSION = "22"
+  VITE_API_URL = "https://career-guide-api-production.up.railway.app"
+  VITE_SUPABASE_URL = "https://udfgeqomkfaoonizykbe.supabase.co"
+  VITE_SUPABASE_ANON_KEY = "sb_publishable_DXJa2RxKjrPMx00j4CEjOw_Zekr2F-S"
+
+[[redirects]]
+  from = "/admin/assets/*"
+  to = "/assets/:splat"
+  status = 200
 
 [[redirects]]
   from = "/*"
