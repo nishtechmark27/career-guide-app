@@ -53,12 +53,12 @@ export const AdminDashboard = ({
 
   // App Download Management state
   const [apkForm, setApkForm] = useState({
-    version: catalog.currentAppVersion?.version || 'v1.0.26',
+    version: catalog.currentAppVersion?.version || 'v1.0.36',
     apk_url: catalog.currentAppVersion?.apk_url || '',
     ios_url: catalog.currentAppVersion?.ios_url || '',
     file_size: catalog.currentAppVersion?.file_size || '4.11 MB',
     min_android_version: catalog.currentAppVersion?.min_android_version || 'Android 7.0 (API 24)+',
-    release_date: catalog.currentAppVersion?.release_date || '2026-12-03',
+    release_date: catalog.currentAppVersion?.release_date || '2026-12-10',
     release_notes: catalog.currentAppVersion?.release_notes || '',
     is_download_enabled: catalog.currentAppVersion?.is_download_enabled !== false
   });
@@ -68,12 +68,12 @@ export const AdminDashboard = ({
   useEffect(() => {
     if (catalog.currentAppVersion) {
       setApkForm({
-        version: catalog.currentAppVersion.version || 'v1.0.26',
+        version: catalog.currentAppVersion.version || 'v1.0.36',
         apk_url: catalog.currentAppVersion.apk_url || '',
         ios_url: catalog.currentAppVersion.ios_url || '',
         file_size: catalog.currentAppVersion.file_size || '4.11 MB',
         min_android_version: catalog.currentAppVersion.min_android_version || 'Android 7.0 (API 24)+',
-        release_date: catalog.currentAppVersion.release_date || '2026-12-03',
+        release_date: catalog.currentAppVersion.release_date || '2026-12-10',
         release_notes: catalog.currentAppVersion.release_notes || '',
         is_download_enabled: catalog.currentAppVersion.is_download_enabled !== false
       });

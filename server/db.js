@@ -634,13 +634,13 @@ const initialData = {
   appVersions: [
     {
       id: "ver_1_0_26",
-      version: "v1.0.26",
-      apk_url: "https://github.com/nishtechmark27/career-guide-app/releases/download/v1.0.26/CareerGuide-v1.0.apk",
+      version: "v1.0.36",
+      apk_url: "https://github.com/nishtechmark27/career-guide-app/releases/latest/download/CareerGuide-v1.0.apk",
       storage_path: "",
       release_notes: "Latest release with mandatory Email OTP verification, personalized AI career matching, and verified official application portals.",
       file_size: "4.11 MB",
       min_android_version: "Android 7.0 (API 24)+",
-      release_date: "2026-12-03",
+      release_date: "2026-12-10",
       is_download_enabled: true,
       is_current: true,
       created_at: "2026-12-03T16:36:29Z"

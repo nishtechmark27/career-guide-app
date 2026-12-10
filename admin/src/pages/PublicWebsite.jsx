@@ -698,11 +698,11 @@ export const PublicWebsite = ({
               <div className="grid-2" style={{ gap: '12px', marginBottom: '24px' }}>
                 <div style={{ background: '#ffffff', padding: '12px 14px', borderRadius: '14px', border: '1px solid #dbeafe' }}>
                   <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>VERSION</div>
-                  <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>{currentAppVersion?.version || 'v1.0.26'}</div>
+                  <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>{currentAppVersion?.version || 'v1.0.36'}</div>
                 </div>
                 <div style={{ background: '#ffffff', padding: '12px 14px', borderRadius: '14px', border: '1px solid #dbeafe' }}>
                   <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>UPDATED</div>
-                  <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>{currentAppVersion?.release_date || '2026-12-03'}</div>
+                  <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>{currentAppVersion?.release_date || '2026-12-10'}</div>
                 </div>
                 <div style={{ background: '#ffffff', padding: '12px 14px', borderRadius: '14px', border: '1px solid #dbeafe' }}>
                   <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>

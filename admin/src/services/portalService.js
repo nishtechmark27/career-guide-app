@@ -10,15 +10,20 @@ const API_BASE =
 const safeSb = (queryOrPromise) => Promise.resolve(queryOrPromise).catch(() => ({ data: null, error: true }));
 
 export const DEFAULT_APP_VERSION = {
-  version: 'v1.0.27',
-  apk_url: 'https://github.com/nishtechmark27/career-guide-app/releases/download/v1.0.27/CareerGuide-v1.0.apk',
+  version: 'v1.0.36',
+  apk_url: 'https://github.com/nishtechmark27/career-guide-app/releases/latest/download/CareerGuide-v1.0.apk',
   ios_url: '',
   release_notes: 'Latest release with mandatory OTP verification and official portals.',
   file_size: '4.11 MB',
   min_android_version: 'Android 7.0 (API 24)+',
-  release_date: '2026-12-08',
+  release_date: '2026-12-10',
   is_download_enabled: true,
   is_current: true
+};
+
+const parsePatchVersion = (tag) => {
+  const match = String(tag || '').match(/(\d+)\s*$/);
+  return match ? Number(match[1]) : 0;
 };
 
 let ghReleaseCache = { fetchedAt: 0, data: null };
@@ -28,9 +33,10 @@ const fetchLatestGithubReleaseClient = async () => {
   }
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2500);
+    const timer = setTimeout(() => controller.abort(), 5000);
     const res = await fetch('https://api.github.com/repos/nishtechmark27/career-guide-app/releases/latest', {
-      signal: controller.signal
+      signal: controller.signal,
+      headers: { Accept: 'application/vnd.github+json' }
     });
     clearTimeout(timer);
     if (!res.ok) return ghReleaseCache.data;
@@ -286,12 +292,12 @@ export const portalService = {
       sbVers?.data?.[0] ||
       DEFAULT_APP_VERSION;
 
-    // Even when reading a stale Supabase seed (e.g. v1.0.19), upgrade GitHub-hosted releases to latest live release
+    // Even when reading a stale Supabase seed, upgrade GitHub-hosted releases to latest live release
     if (!currentVersion.storage_path && String(currentVersion.apk_url || '').includes('github.com/nishtechmark27/career-guide-app')) {
       const latestGh = await fetchLatestGithubReleaseClient();
-      if (latestGh) {
+      if (latestGh && parsePatchVersion(latestGh.version) >= parsePatchVersion(currentVersion.version)) {
         currentVersion = { ...currentVersion, ...latestGh };
-      } else if (currentVersion.version === 'v1.0.19') {
+      } else if (parsePatchVersion(currentVersion.version) < parsePatchVersion(DEFAULT_APP_VERSION.version)) {
         currentVersion = { ...currentVersion, ...DEFAULT_APP_VERSION };
       }
     }

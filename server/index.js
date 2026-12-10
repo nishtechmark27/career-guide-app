@@ -1662,7 +1662,7 @@ const fetchLatestGithubRelease = async () => {
   }
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2500);
+    const timer = setTimeout(() => controller.abort(), 5000);
     const res = await fetch('https://api.github.com/repos/nishtechmark27/career-guide-app/releases/latest', {
       headers: { 'User-Agent': 'career-guide-portal' },
       signal: controller.signal
