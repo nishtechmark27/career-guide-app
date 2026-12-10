@@ -450,25 +450,12 @@ app.post('/api/auth/register/request-otp', authRateLimit, async (req, res) => {
 });
 
 app.post('/api/auth/admin/register/request-otp', authRateLimit, async (req, res) => {
-  const { designation, organization, adminAccessKey } = req.body;
-
-  // Enforce strict authorization in production or whenever ADMIN_REGISTRATION_CODE is configured
-  const callerAdmin = getAuthUserFromHeader(req);
-  const configuredCode = (process.env.ADMIN_REGISTRATION_CODE || '').trim();
-  const isProd = process.env.NODE_ENV === 'production';
-
-  if (callerAdmin?.role !== 'admin') {
-    if (configuredCode) {
-      if (!adminAccessKey || String(adminAccessKey).trim() !== configuredCode) {
-        return res.status(403).json({ error: 'Valid administrator authorization key or signed-in admin session is required.' });
-      }
-    } else if (isProd) {
-      return res.status(403).json({ error: 'Public admin self-registration is disabled in production. Sign in as an administrator or configure ADMIN_REGISTRATION_CODE.' });
-    }
-  }
+  const { designation, organization } = req.body;
 
   if (!designation || !organization) {
-    return res.status(400).json({ error: 'Professional designation and organization/institution are required.' });
+    return res.status(400).json({
+      error: 'Professional designation and organization are required.'
+    });
   }
 
   await handleOtpRegistrationRequest(req, res, {
