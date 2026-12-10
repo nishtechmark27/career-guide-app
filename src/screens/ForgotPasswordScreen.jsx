@@ -1,15 +1,33 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { supabase } from '../utils/supabase';
 
 export const ForgotPasswordScreen = () => {
   const { navigate } = useApp();
   const [email, setEmail] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (email) {
-      setSubmitted(true);
+    const cleanEmail = email.trim();
+    if (!cleanEmail) return;
+    setLoading(true);
+    setError('');
+    try {
+      const { error: resetErr } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+        redirectTo: typeof window !== 'undefined' ? window.location.origin : undefined
+      });
+      if (resetErr) {
+        setError(resetErr.message || 'Unable to send password reset email.');
+      } else {
+        setSubmitted(true);
+      }
+    } catch (err) {
+      setError(err?.message || 'Unable to send password reset email right now.');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -17,6 +35,21 @@ export const ForgotPasswordScreen = () => {
     <div className="figma-content auth-content">
       <h1 className="title-large">Reset password</h1>
       <p className="subtitle-text">We’ll email you a link to reset it.</p>
+
+      {error && (
+        <div style={{
+          width: '100%',
+          padding: '10px 12px',
+          background: '#fef2f2',
+          color: '#dc2626',
+          border: '1px solid #fecaca',
+          borderRadius: '10px',
+          fontSize: '12.5px',
+          fontWeight: 500
+        }}>
+          {error}
+        </div>
+      )}
 
       {submitted ? (
         <div style={{
@@ -61,8 +94,8 @@ export const ForgotPasswordScreen = () => {
           </div>
 
           {/* Button/Primary */}
-          <button id="reset-submit" type="submit" className="btn-primary" style={{ marginTop: '8px' }}>
-            <span>Reset password</span>
+          <button id="reset-submit" type="submit" className="btn-primary" disabled={loading} style={{ marginTop: '8px' }}>
+            <span>{loading ? 'Sending...' : 'Reset password'}</span>
           </button>
 
           {/* Back to log in */}

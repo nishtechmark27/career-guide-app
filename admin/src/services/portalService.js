@@ -517,7 +517,7 @@ export const portalService = {
       if (!err.isOffline) throw err;
       const [stuRes, appsRes, logsRes, msgsRes] = await Promise.all([
         safeSb(supabase.from('student_profiles').select('*').order('created_at', { ascending: false })),
-        safeSb(supabase.from('applications').select('*').order('created_at', { ascending: false })),
+        safeSb(supabase.from('applications').select('*').order('applied_at', { ascending: false })),
         safeSb(supabase.from('admin_activity_logs').select('*').order('created_at', { ascending: false }).limit(50)),
         safeSb(supabase.from('contact_messages').select('*').order('created_at', { ascending: false }))
       ]);

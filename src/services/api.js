@@ -353,7 +353,7 @@ export const api = {
       const res = await fetchFast(`/api/roadmap/${careerId}`, { headers: getHeaders() });
       if (!res.ok) throw new Error('Roadmap fetch failed');
       return await res.json();
-    } catch (err) {
+    } catch {
       return null;
     }
   },
@@ -367,7 +367,7 @@ export const api = {
       if (!res.ok) throw new Error('Roadmap update step failed');
       return await res.json();
     } catch (err) {
-      return { success: true };
+      return { success: false, error: err?.message || 'Unable to update roadmap step.' };
     }
   },
 
@@ -391,9 +391,11 @@ export const api = {
         headers: getHeaders(),
         body: JSON.stringify(data)
       });
-      return await res.json();
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) return { success: false, error: json.error || `Failed (${res.status})` };
+      return json;
     } catch (err) {
-      return { success: true, course: { id: `course-${Date.now()}`, ...data } };
+      return { success: false, error: err?.message || 'Unable to create course.' };
     }
   },
 
@@ -404,9 +406,11 @@ export const api = {
         headers: getHeaders(),
         body: JSON.stringify(data)
       });
-      return await res.json();
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) return { success: false, error: json.error || `Failed (${res.status})` };
+      return json;
     } catch (err) {
-      return { success: true };
+      return { success: false, error: err?.message || 'Unable to update course.' };
     }
   },
 
@@ -416,9 +420,11 @@ export const api = {
         method: 'DELETE',
         headers: getHeaders()
       });
-      return await res.json();
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) return { success: false, error: json.error || `Failed (${res.status})` };
+      return json;
     } catch (err) {
-      return { success: true };
+      return { success: false, error: err?.message || 'Unable to delete course.' };
     }
   },
 
@@ -442,9 +448,11 @@ export const api = {
         headers: getHeaders(),
         body: JSON.stringify(data)
       });
-      return await res.json();
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) return { success: false, error: json.error || `Failed (${res.status})` };
+      return json;
     } catch (err) {
-      return { success: true, scholarship: { id: `sch-${Date.now()}`, ...data } };
+      return { success: false, error: err?.message || 'Unable to create scholarship.' };
     }
   },
 
@@ -454,9 +462,11 @@ export const api = {
         method: 'DELETE',
         headers: getHeaders()
       });
-      return await res.json();
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) return { success: false, error: json.error || `Failed (${res.status})` };
+      return json;
     } catch (err) {
-      return { success: true };
+      return { success: false, error: err?.message || 'Unable to delete scholarship.' };
     }
   },
 
@@ -480,9 +490,11 @@ export const api = {
         headers: getHeaders(),
         body: JSON.stringify(data)
       });
-      return await res.json();
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) return { success: false, error: json.error || `Failed (${res.status})` };
+      return json;
     } catch (err) {
-      return { success: true, internship: { id: `intern-${Date.now()}`, ...data } };
+      return { success: false, error: err?.message || 'Unable to create internship.' };
     }
   },
 
@@ -492,9 +504,11 @@ export const api = {
         method: 'DELETE',
         headers: getHeaders()
       });
-      return await res.json();
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) return { success: false, error: json.error || `Failed (${res.status})` };
+      return json;
     } catch (err) {
-      return { success: true };
+      return { success: false, error: err?.message || 'Unable to delete internship.' };
     }
   },
 
@@ -518,9 +532,11 @@ export const api = {
         headers: getHeaders(),
         body: JSON.stringify(data)
       });
-      return await res.json();
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) return { success: false, error: json.error || `Failed (${res.status})` };
+      return json;
     } catch (err) {
-      return { success: true, job: { id: `job-${Date.now()}`, ...data } };
+      return { success: false, error: err?.message || 'Unable to create job.' };
     }
   },
 
@@ -530,9 +546,11 @@ export const api = {
         method: 'DELETE',
         headers: getHeaders()
       });
-      return await res.json();
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) return { success: false, error: json.error || `Failed (${res.status})` };
+      return json;
     } catch (err) {
-      return { success: true };
+      return { success: false, error: err?.message || 'Unable to delete job.' };
     }
   },
 
@@ -542,7 +560,7 @@ export const api = {
       const res = await fetchFast(`/api/applications`, { headers: getHeaders() });
       if (!res.ok) throw new Error('Applications fetch failed');
       return await res.json();
-    } catch (err) {
+    } catch {
       return null;
     }
   },
@@ -554,9 +572,11 @@ export const api = {
         headers: getHeaders(),
         body: JSON.stringify(data)
       });
-      return await res.json();
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) return { success: false, error: json.error || `Failed (${res.status})` };
+      return json;
     } catch (err) {
-      return { success: true, application: { id: `app_${Date.now()}`, ...data } };
+      return { success: false, error: err?.message || 'Unable to save application.' };
     }
   },
 
@@ -567,9 +587,11 @@ export const api = {
         headers: getHeaders(),
         body: JSON.stringify(updates)
       });
-      return await res.json();
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) return { success: false, error: json.error || `Failed (${res.status})` };
+      return json;
     } catch (err) {
-      return { success: true };
+      return { success: false, error: err?.message || 'Unable to update application.' };
     }
   },
 
@@ -579,9 +601,11 @@ export const api = {
         method: 'DELETE',
         headers: getHeaders()
       });
-      return await res.json();
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) return { success: false, error: json.error || `Failed (${res.status})` };
+      return json;
     } catch (err) {
-      return { success: true };
+      return { success: false, error: err?.message || 'Unable to delete application.' };
     }
   },
 
@@ -591,7 +615,7 @@ export const api = {
       const res = await fetchFast(`/api/reminders`, { headers: getHeaders() });
       if (!res.ok) throw new Error('Reminders fetch failed');
       return await res.json();
-    } catch (err) {
+    } catch {
       return null;
     }
   },
@@ -603,9 +627,11 @@ export const api = {
         headers: getHeaders(),
         body: JSON.stringify(data)
       });
-      return await res.json();
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) return { success: false, error: json.error || `Failed (${res.status})` };
+      return json;
     } catch (err) {
-      return { success: true, reminder: { id: `rem_${Date.now()}`, ...data, completed: false } };
+      return { success: false, error: err?.message || 'Unable to create reminder.' };
     }
   },
 
@@ -615,9 +641,11 @@ export const api = {
         method: 'PUT',
         headers: getHeaders()
       });
-      return await res.json();
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) return { success: false, error: json.error || `Failed (${res.status})` };
+      return json;
     } catch (err) {
-      return { success: true };
+      return { success: false, error: err?.message || 'Unable to update reminder.' };
     }
   },
 
@@ -627,9 +655,11 @@ export const api = {
         method: 'DELETE',
         headers: getHeaders()
       });
-      return await res.json();
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) return { success: false, error: json.error || `Failed (${res.status})` };
+      return json;
     } catch (err) {
-      return { success: true };
+      return { success: false, error: err?.message || 'Unable to delete reminder.' };
     }
   },
 
@@ -639,7 +669,7 @@ export const api = {
       const res = await fetchFast(`/api/feedback`, { headers: getHeaders() });
       if (!res.ok) throw new Error('Feedback fetch failed');
       return await res.json();
-    } catch (err) {
+    } catch {
       return null;
     }
   },
@@ -651,9 +681,11 @@ export const api = {
         headers: getHeaders(),
         body: JSON.stringify(data)
       });
-      return await res.json();
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) return { success: false, error: json.error || `Failed (${res.status})` };
+      return json;
     } catch (err) {
-      return { success: true, feedback: { id: `fb_${Date.now()}`, ...data, timestamp: new Date().toISOString() } };
+      return { success: false, error: err?.message || 'Unable to submit feedback.' };
     }
   },
 
@@ -663,7 +695,7 @@ export const api = {
       const res = await fetchFast(`/api/admin/stats`, { headers: getHeaders() });
       if (!res.ok) throw new Error('Admin stats fetch failed');
       return await res.json();
-    } catch (err) {
+    } catch {
       return null;
     }
   },
@@ -673,7 +705,7 @@ export const api = {
       const res = await fetchFast(`/api/admin/users`, { headers: getHeaders() });
       if (!res.ok) throw new Error('Admin users fetch failed');
       return await res.json();
-    } catch (err) {
+    } catch {
       return null;
     }
   },
@@ -684,9 +716,11 @@ export const api = {
         method: 'DELETE',
         headers: getHeaders()
       });
-      return await res.json();
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) return { success: false, error: json.error || `Failed (${res.status})` };
+      return json;
     } catch (err) {
-      return { success: true };
+      return { success: false, error: err?.message || 'Unable to delete user.' };
     }
   }
 };

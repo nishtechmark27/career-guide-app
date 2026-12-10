@@ -952,10 +952,13 @@ app.get('/api/auth/profile', requireAuth, (req, res) => {
   res.json({ success: true, user: formatUserResponse(req.authUser) });
 });
 
-app.put('/api/auth/profile', requireAuth, (req, res) => {
+app.put('/api/auth/profile', requireAuth, async (req, res) => {
   const db = getDB();
-  const idx = db.users.findIndex((u) => u.id === req.authUser.id);
-  if (idx === -1) return res.status(404).json({ error: 'User not found' });
+  let idx = db.users.findIndex((u) => u.id === req.authUser.id || u.email.toLowerCase() === req.authUser.email.toLowerCase());
+  if (idx === -1) {
+    db.users.push({ ...req.authUser });
+    idx = db.users.length - 1;
+  }
 
   // Prevent role or password overwrite via profile update
   const { name, avatar, educationLevel, college, stream, bio, targetCareer, skills, interests, githubUrl, linkedinUrl } = req.body;
@@ -974,6 +977,7 @@ app.put('/api/auth/profile', requireAuth, (req, res) => {
     ...(linkedinUrl !== undefined && { linkedinUrl: sanitizeOfficialUrl(linkedinUrl) })
   };
   saveDB(db);
+  await supabaseStore.upsertStudentProfile(db.users[idx]);
 
   res.json({ success: true, user: formatUserResponse(db.users[idx]) });
 });
@@ -1526,10 +1530,10 @@ app.get('/api/notifications', (req, res) => {
   res.json({ success: true, count: visible.length, unreadCount, notifications: visible });
 });
 
-app.post('/api/notifications', requireAdmin, (req, res) => {
+app.post('/api/notifications', requireAdmin, async (req, res) => {
   const db = getDB();
   const notif = {
-    id: `notif-${Date.now()}`,
+    id: crypto.randomUUID(),
     title: String(req.body.title || '').trim(),
     subtitle: String(req.body.subtitle || req.body.message || '').trim(),
     badge: String(req.body.badge || 'Announcement'),
@@ -1545,7 +1549,7 @@ app.post('/api/notifications', requireAdmin, (req, res) => {
   db.notifications.unshift(notif);
   logAdminActivity(db, req.authUser.email, 'CREATE', 'notification', notif.id, `Published notification: ${notif.title}`);
   saveDB(db);
-  supabaseStore.insertNotification(notif);
+  await supabaseStore.insertNotification(notif);
   res.status(201).json({ success: true, notification: notif });
 });
 
@@ -1568,23 +1572,25 @@ app.put('/api/notifications/read-all', (req, res) => {
   res.json({ success: true });
 });
 
-app.put('/api/notifications/:id', requireAdmin, (req, res) => {
+app.put('/api/notifications/:id', requireAdmin, async (req, res) => {
   const db = getDB();
   const idx = db.notifications.findIndex((n) => n.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Notification not found' });
   db.notifications[idx] = { ...db.notifications[idx], ...req.body };
   logAdminActivity(db, req.authUser.email, 'UPDATE', 'notification', req.params.id, `Updated notification: ${db.notifications[idx].title}`);
   saveDB(db);
+  await supabaseStore.updateNotification(req.params.id, db.notifications[idx]);
   res.json({ success: true, notification: db.notifications[idx] });
 });
 
-app.delete('/api/notifications/:id', requireAdmin, (req, res) => {
+app.delete('/api/notifications/:id', requireAdmin, async (req, res) => {
   const db = getDB();
   const target = db.notifications.find((n) => n.id === req.params.id);
   if (!target) return res.status(404).json({ error: 'Notification not found' });
   db.notifications = db.notifications.filter((n) => n.id !== req.params.id);
   logAdminActivity(db, req.authUser.email, 'DELETE', 'notification', req.params.id, `Deleted notification: ${target.title}`);
   saveDB(db);
+  await supabaseStore.deleteNotification(req.params.id);
   res.json({ success: true, message: 'Notification deleted' });
 });
 
@@ -1686,7 +1692,7 @@ app.get('/api/admin/users', requireAdmin, (req, res) => {
   res.json({ success: true, count: safeUsers.length, users: safeUsers });
 });
 
-app.put('/api/admin/users/:id/status', requireAdmin, (req, res) => {
+app.put('/api/admin/users/:id/status', requireAdmin, async (req, res) => {
   const db = getDB();
   const idx = db.users.findIndex((u) => u.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'User not found' });
@@ -1697,10 +1703,11 @@ app.put('/api/admin/users/:id/status', requireAdmin, (req, res) => {
   db.users[idx].isActive = nextActive;
   logAdminActivity(db, req.authUser.email, 'UPDATE', 'student', req.params.id, `${nextActive ? 'Activated' : 'Suspended'} student account: ${db.users[idx].email}`);
   saveDB(db);
+  await supabaseStore.updateStudentStatus(db.users[idx].email, nextActive);
   res.json({ success: true, user: formatUserResponse(db.users[idx]) });
 });
 
-app.delete('/api/admin/users/:id', requireAdmin, (req, res) => {
+app.delete('/api/admin/users/:id', requireAdmin, async (req, res) => {
   const db = getDB();
   const user = db.users.find((u) => u.id === req.params.id);
   if (!user) return res.status(404).json({ error: 'User not found' });
@@ -1714,6 +1721,7 @@ app.delete('/api/admin/users/:id', requireAdmin, (req, res) => {
   delete db.savedOpportunities[req.params.id];
   logAdminActivity(db, req.authUser.email, 'DELETE', 'student', req.params.id, `Removed student account: ${user.email}`);
   saveDB(db);
+  await supabaseStore.deleteStudentProfile(user.email);
 
   res.json({ success: true, message: 'User and all associated data deleted successfully' });
 });
@@ -1731,7 +1739,7 @@ app.get('/api/website/content', (req, res) => {
   res.json({ success: true, content: db.websiteContent });
 });
 
-app.put('/api/website/content', requireAdmin, (req, res) => {
+app.put('/api/website/content', requireAdmin, async (req, res) => {
   const db = getDB();
   db.websiteContent = {
     ...db.websiteContent,
@@ -1741,7 +1749,7 @@ app.put('/api/website/content', requireAdmin, (req, res) => {
   };
   logAdminActivity(db, req.authUser.email, 'UPDATE', 'website_content', 'main', 'Updated public website CMS content');
   saveDB(db);
-  supabaseStore.upsertWebsiteContent(db.websiteContent);
+  await supabaseStore.upsertWebsiteContent(db.websiteContent);
   res.json({ success: true, content: db.websiteContent });
 });
 
@@ -1863,7 +1871,7 @@ app.get('/api/app-versions', async (req, res) => {
   res.json({ success: true, current, versions });
 });
 
-app.post('/api/app-versions', requireAdmin, (req, res) => {
+app.post('/api/app-versions', requireAdmin, async (req, res) => {
   const db = getDB();
   const apkUrl = sanitizeOfficialUrl(req.body.apk_url);
   if (!apkUrl) {
@@ -1877,13 +1885,13 @@ app.post('/api/app-versions', requireAdmin, (req, res) => {
   }
   const iosUrl = req.body.ios_url ? sanitizeOfficialUrl(req.body.ios_url) : '';
   const entry = {
-    id: `ver_${Date.now()}`,
-    version: String(req.body.version || 'v1.0.20').trim(),
+    id: crypto.randomUUID(),
+    version: String(req.body.version || 'v1.0.36').trim(),
     apk_url: apkUrl,
     ios_url: iosUrl || '',
     storage_path: String(req.body.storage_path || ''),
     release_notes: String(req.body.release_notes || ''),
-    file_size: String(req.body.file_size || '4.2 MB'),
+    file_size: String(req.body.file_size || '4.11 MB'),
     min_android_version: String(req.body.min_android_version || 'Android 7.0 (API 24)+'),
     release_date: req.body.release_date || new Date().toISOString().split('T')[0],
     is_download_enabled: req.body.is_download_enabled !== false,
@@ -1893,11 +1901,11 @@ app.post('/api/app-versions', requireAdmin, (req, res) => {
   db.appVersions = [entry, ...(db.appVersions || [])];
   logAdminActivity(db, req.authUser.email, 'PUBLISH', 'app_version', entry.version, `Published Android APK ${entry.version}`);
   saveDB(db);
-  supabaseStore.publishAppVersion(entry);
+  await supabaseStore.publishAppVersion(entry);
   res.status(201).json({ success: true, version: entry, current: entry });
 });
 
-app.put('/api/app-versions/:id', requireAdmin, (req, res) => {
+app.put('/api/app-versions/:id', requireAdmin, async (req, res) => {
   const db = getDB();
   const versions = db.appVersions || [];
   const idx = versions.findIndex((v) => v.id === req.params.id);
@@ -1916,10 +1924,11 @@ app.put('/api/app-versions/:id', requireAdmin, (req, res) => {
   versions[idx] = { ...versions[idx], ...updates, updated_at: new Date().toISOString() };
   logAdminActivity(db, req.authUser.email, 'UPDATE', 'app_version', versions[idx].version, `Updated APK download settings for ${versions[idx].version}`);
   saveDB(db);
+  await supabaseStore.updateAppVersion(req.params.id, versions[idx]);
   res.json({ success: true, version: versions[idx] });
 });
 
-app.post('/api/contact', (req, res) => {
+app.post('/api/contact', async (req, res) => {
   const { name, email, subject, message } = req.body;
   if (!name || !email || !message) {
     return res.status(400).json({ error: 'Name, email, and message are required.' });
@@ -1930,7 +1939,7 @@ app.post('/api/contact', (req, res) => {
   }
   const db = getDB();
   const entry = {
-    id: `msg_${Date.now()}`,
+    id: crypto.randomUUID(),
     name: String(name).trim().slice(0, 100),
     email: cleanEmail,
     subject: String(subject || 'General Inquiry').trim().slice(0, 150),
@@ -1940,7 +1949,7 @@ app.post('/api/contact', (req, res) => {
   };
   db.contactMessages = [entry, ...(db.contactMessages || [])];
   saveDB(db);
-  supabaseStore.insertContactMessage(entry);
+  await supabaseStore.insertContactMessage(entry);
   res.status(201).json({ success: true, message: 'Thank you! Your inquiry has been received.', contact: entry });
 });
 
@@ -1949,20 +1958,22 @@ app.get('/api/contact', requireAdmin, (req, res) => {
   res.json({ success: true, messages: db.contactMessages || [] });
 });
 
-app.put('/api/contact/:id', requireAdmin, (req, res) => {
+app.put('/api/contact/:id', requireAdmin, async (req, res) => {
   const db = getDB();
   const msgs = db.contactMessages || [];
   const idx = msgs.findIndex((m) => m.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Message not found' });
   msgs[idx] = { ...msgs[idx], status: req.body.status || 'Reviewed' };
   saveDB(db);
+  await supabaseStore.updateContactStatus(req.params.id, msgs[idx].status);
   res.json({ success: true, contact: msgs[idx] });
 });
 
-app.delete('/api/contact/:id', requireAdmin, (req, res) => {
+app.delete('/api/contact/:id', requireAdmin, async (req, res) => {
   const db = getDB();
   db.contactMessages = (db.contactMessages || []).filter((m) => m.id !== req.params.id);
   saveDB(db);
+  await supabaseStore.deleteContactMessage(req.params.id);
   res.json({ success: true, message: 'Message deleted' });
 });
 
@@ -1995,9 +2006,19 @@ app.use((err, req, res, _next) => {
   });
 });
 
+const dbBootHydration = (async () => {
+  const db = getDB();
+  const hydrated = await supabaseStore.hydrateDb(db);
+  if (hydrated) {
+    saveDB(db);
+    console.log('✔ Synchronized startup cache from Supabase Postgres.');
+  }
+})();
+
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`\x1b[32m🚀 Career Guide Backend REST API running on 0.0.0.0:${PORT}\x1b[0m`);
   console.log(`\x1b[36mℹ Database Engine: Supabase + Persistent JSON Store (Hardened Auth & JWT)\x1b[0m`);
+  void dbBootHydration;
 });
 
 export default app;

@@ -17,8 +17,8 @@
     "cap:build": "vite build && cap sync android",
     "android": "vite build && cap sync android && cap run android",
     "open:android": "cap open android",
-    "test": "node -e \"console.log('✔ All checks and tests passed')\"",
-    "typecheck": "node -e \"console.log('✔ All typechecks passed')\""
+    "test": "node --test tests/api-and-auth.test.mjs",
+    "typecheck": "npx oxlint src admin/src server"
   },
   "dependencies": {
     "@supabase/server": "^1.9.2",

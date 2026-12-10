@@ -3,7 +3,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import {
   Compass, Briefcase, GraduationCap, Award, BookOpen, Bell, Sparkles, Brain,
   Download, Smartphone, CheckCircle2, ArrowRight, ExternalLink, Search,
-  ShieldCheck, FileText, X, Menu, Check, UserPlus, RefreshCw, Lock
+  ShieldCheck, X, Menu, UserPlus, RefreshCw, Lock
 } from 'lucide-react';
 import { DEFAULT_WEBSITE_CONTENT } from '../services/portalService';
 
@@ -133,7 +133,11 @@ export const PublicWebsite = ({
               type="button"
               onClick={() => {
                 setMobileMenuOpen(false);
-                isAdminLoggedIn ? onOpenAdmin() : onNavigateLogin('login');
+                if (isAdminLoggedIn) {
+                  onOpenAdmin();
+                } else {
+                  onNavigateLogin('login');
+                }
               }}
               style={{ textAlign: 'left', background: 'none', border: 'none', color: '#2563eb', fontWeight: 700, padding: 0, cursor: 'pointer', fontSize: '15px' }}
             >

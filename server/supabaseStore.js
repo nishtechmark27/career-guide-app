@@ -1,5 +1,7 @@
 import { supabaseServer } from './config/supabase.js';
 
+const isUuid = (v) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(v || ''));
+
 const runSafe = async (label, promise) => {
   try {
     const { error } = await promise;
@@ -160,6 +162,7 @@ export const supabaseStore = {
     return runSafe(
       'notifications.insert',
       supabaseServer.from('notifications').insert({
+        ...(isUuid(notif.id) ? { id: notif.id } : {}),
         title: notif.title,
         message: notif.subtitle || notif.message || '',
         type: notif.actionType || 'info',
@@ -170,6 +173,26 @@ export const supabaseStore = {
         is_published: notif.isPublished !== false
       })
     );
+  },
+
+  updateNotification(id, updates) {
+    if (!isUuid(id)) return Promise.resolve();
+    return runSafe(
+      'notifications.update',
+      supabaseServer.from('notifications').update({
+        ...(updates.title !== undefined && { title: updates.title }),
+        ...((updates.subtitle !== undefined || updates.message !== undefined) && {
+          message: updates.subtitle ?? updates.message
+        }),
+        ...(updates.badge !== undefined && { badge: updates.badge }),
+        ...(updates.isPublished !== undefined && { is_published: updates.isPublished !== false })
+      }).eq('id', id)
+    );
+  },
+
+  deleteNotification(id) {
+    if (!isUuid(id)) return Promise.resolve();
+    return runSafe('notifications.delete', supabaseServer.from('notifications').delete().eq('id', id));
   },
 
   upsertWebsiteContent(content) {
@@ -199,6 +222,7 @@ export const supabaseStore = {
     return runSafe(
       'contact_messages.insert',
       supabaseServer.from('contact_messages').insert({
+        ...(isUuid(entry.id) ? { id: entry.id } : {}),
         name: entry.name,
         email: entry.email,
         subject: entry.subject || 'General Inquiry',
@@ -206,6 +230,16 @@ export const supabaseStore = {
         status: entry.status || 'Unread'
       })
     );
+  },
+
+  updateContactStatus(id, status) {
+    if (!isUuid(id)) return Promise.resolve();
+    return runSafe('contact_messages.update', supabaseServer.from('contact_messages').update({ status }).eq('id', id));
+  },
+
+  deleteContactMessage(id) {
+    if (!isUuid(id)) return Promise.resolve();
+    return runSafe('contact_messages.delete', supabaseServer.from('contact_messages').delete().eq('id', id));
   },
 
   logActivity(entry) {
@@ -229,6 +263,7 @@ export const supabaseStore = {
           await supabaseServer.from('app_versions').update({ is_current: false }).eq('is_current', true);
         }
         return supabaseServer.from('app_versions').insert({
+          ...(isUuid(entry.id) ? { id: entry.id } : {}),
           version: entry.version,
           apk_url: entry.apk_url,
           storage_path: entry.storage_path || '',
@@ -241,5 +276,266 @@ export const supabaseStore = {
         });
       })()
     );
+  },
+
+  updateAppVersion(id, updates) {
+    if (!isUuid(id)) return Promise.resolve();
+    return runSafe(
+      'app_versions.update',
+      supabaseServer.from('app_versions').update({
+        ...(updates.version !== undefined && { version: updates.version }),
+        ...(updates.apk_url !== undefined && { apk_url: updates.apk_url }),
+        ...(updates.file_size !== undefined && { file_size: updates.file_size }),
+        ...(updates.min_android_version !== undefined && { min_android_version: updates.min_android_version }),
+        ...(updates.release_date !== undefined && { release_date: updates.release_date }),
+        ...(updates.release_notes !== undefined && { release_notes: updates.release_notes }),
+        ...(updates.is_download_enabled !== undefined && { is_download_enabled: updates.is_download_enabled }),
+        ...(updates.is_current !== undefined && { is_current: updates.is_current }),
+        updated_at: new Date().toISOString()
+      }).eq('id', id)
+    );
+  },
+
+  upsertStudentProfile(user) {
+    if (!user?.email) return Promise.resolve();
+    return runSafe(
+      'student_profiles.upsert',
+      supabaseServer.from('student_profiles').upsert(
+        {
+          email: user.email.toLowerCase().trim(),
+          full_name: user.name || '',
+          phone: user.phone || '',
+          education_level: user.educationLevel || 'Undergraduate',
+          college: user.college || 'University / College',
+          stream: user.stream || 'Computer Science',
+          bio: user.bio || '',
+          target_career: user.targetCareer || 'AI/ML Engineer',
+          skills: Array.isArray(user.skills) ? user.skills : [],
+          avatar_url: user.avatar || '',
+          is_active: user.isActive !== false,
+          updated_at: new Date().toISOString()
+        },
+        { onConflict: 'email' }
+      )
+    );
+  },
+
+  updateStudentStatus(email, isActive) {
+    if (!email) return Promise.resolve();
+    return runSafe(
+      'student_profiles.status',
+      supabaseServer.from('student_profiles').update({ is_active: isActive, updated_at: new Date().toISOString() }).eq('email', email.toLowerCase().trim())
+    );
+  },
+
+  deleteStudentProfile(email) {
+    if (!email) return Promise.resolve();
+    return runSafe(
+      'student_profiles.delete',
+      supabaseServer.from('student_profiles').delete().eq('email', email.toLowerCase().trim())
+    );
+  },
+
+  async hydrateDb(db) {
+    try {
+      const [
+        careersRes,
+        coursesRes,
+        schRes,
+        intRes,
+        jobRes,
+        notifRes,
+        cmsRes,
+        verRes,
+        stuRes,
+        admRes,
+        logRes,
+        msgRes
+      ] = await Promise.all([
+        supabaseServer.from('careers').select('*'),
+        supabaseServer.from('courses').select('*'),
+        supabaseServer.from('scholarships').select('*'),
+        supabaseServer.from('internships').select('*'),
+        supabaseServer.from('placements').select('*'),
+        supabaseServer.from('notifications').select('*').order('created_at', { ascending: false }),
+        supabaseServer.from('website_content').select('*').eq('id', 'main').maybeSingle(),
+        supabaseServer.from('app_versions').select('*').order('created_at', { ascending: false }),
+        supabaseServer.from('student_profiles').select('*'),
+        supabaseServer.from('admin_users').select('*'),
+        supabaseServer.from('admin_activity_logs').select('*').order('created_at', { ascending: false }).limit(100),
+        supabaseServer.from('contact_messages').select('*').order('created_at', { ascending: false })
+      ]);
+
+      const mergeCatalog = (localList, sbList, idField, mapper) => {
+        if (!Array.isArray(sbList) || sbList.length === 0) return localList;
+        const localById = new Map((localList || []).map((i) => [i.id || i[idField], i]));
+        return sbList.map((row) => {
+          const id = row[idField] || row.id;
+          return { ...(localById.get(id) || {}), ...mapper(row, id) };
+        });
+      };
+
+      db.careers = mergeCatalog(db.careers, careersRes.data, 'career_id', (r, id) => ({
+        id,
+        careerId: id,
+        title: r.title,
+        category: r.category || 'Tech',
+        tagline: r.tagline || r.description || '',
+        salaryRange: r.average_salary || '',
+        growthRate: r.growth_rate || '',
+        matchPercent: Number(r.match_score) || 85,
+        demand: r.demand || 'High demand',
+        skills: r.top_skills || [],
+        isPublished: r.is_published !== false
+      }));
+
+      db.courses = mergeCatalog(db.courses, coursesRes.data, 'course_id', (r, id) => ({
+        id,
+        courseId: id,
+        title: r.title,
+        provider: r.provider || '',
+        instructor: r.instructor || '',
+        category: r.category || 'Computer Science',
+        level: r.level || 'Beginner',
+        pricingType: r.pricing_type || 'Free',
+        fees: r.fees || 'Free',
+        duration: r.duration || 'Self-paced',
+        badge: r.badge || 'Course',
+        eligibility: r.eligibility || '',
+        about: r.about || '',
+        officialUrl: r.official_url || '',
+        tagline: r.tagline || '',
+        isPublished: r.is_published !== false
+      }));
+
+      db.scholarships = mergeCatalog(db.scholarships, schRes.data, 'scholarship_id', (r, id) => ({
+        id,
+        scholarshipId: id,
+        title: r.title,
+        provider: r.provider || '',
+        amount: r.amount || '',
+        deadline: r.deadline || 'Open',
+        eligibility: r.eligibility || '',
+        category: r.category || 'Government',
+        about: r.about || '',
+        officialUrl: r.official_url || '',
+        targetLevel: r.target_level || 'Undergraduate',
+        badge: r.badge || 'Open',
+        isPublished: r.is_published !== false
+      }));
+
+      db.internships = mergeCatalog(db.internships, intRes.data, 'internship_id', (r, id) => ({
+        id,
+        internshipId: id,
+        title: r.title,
+        company: r.company || '',
+        sector: r.sector || 'Private',
+        workType: r.work_type || 'Remote',
+        location: r.location || 'Remote',
+        stipend: r.stipend || 'Paid',
+        duration: r.duration || '3 months',
+        deadline: r.deadline || 'Open',
+        eligibility: r.eligibility || '',
+        roleOverview: r.about || '',
+        about: r.about || '',
+        officialUrl: r.official_url || '',
+        badge: r.badge || 'Internship',
+        requirements: r.requirements || '',
+        isPublished: r.is_published !== false
+      }));
+
+      db.jobs = mergeCatalog(db.jobs, jobRes.data, 'job_id', (r, id) => ({
+        id,
+        jobId: id,
+        title: r.title,
+        company: r.company || '',
+        location: r.location || 'Pan-India',
+        salary: r.salary || 'Competitive',
+        experience: r.experience || 'Entry Level',
+        jobType: r.job_type || 'Full-time',
+        eligibility: r.eligibility || '',
+        deadline: r.deadline || 'Open',
+        officialUrl: r.official_url || '',
+        skills: r.skills || [],
+        roleOverview: r.description || '',
+        description: r.description || '',
+        sector: r.sector || 'Private',
+        workType: r.work_type || 'Hybrid',
+        badge: r.badge || 'Hiring',
+        isPublished: r.is_published !== false
+      }));
+
+      if (Array.isArray(notifRes.data) && notifRes.data.length > 0) {
+        db.notifications = notifRes.data.map((n) => ({
+          id: n.id,
+          title: n.title,
+          subtitle: n.message || '',
+          message: n.message || '',
+          badge: n.badge || 'Announcement',
+          badgeType: n.badge_type || 'default',
+          actionType: n.action_type || n.type || 'info',
+          targetId: n.target_id || '',
+          read: Boolean(n.is_read),
+          isPublished: n.is_published !== false,
+          createdAt: n.created_at
+        }));
+      }
+
+      if (cmsRes.data) {
+        db.websiteContent = { ...(db.websiteContent || {}), ...cmsRes.data };
+      }
+
+      if (Array.isArray(verRes.data) && verRes.data.length > 0) {
+        db.appVersions = verRes.data;
+      }
+
+      if (Array.isArray(logRes.data) && logRes.data.length > 0) {
+        db.adminActivityLogs = logRes.data;
+      }
+
+      if (Array.isArray(msgRes.data) && msgRes.data.length > 0) {
+        db.contactMessages = msgRes.data;
+      }
+
+      // Merge registered students & admins from Supabase so Admin Dashboard survives restarts
+      const userByEmail = new Map((db.users || []).map((u) => [String(u.email || '').toLowerCase(), u]));
+      for (const s of stuRes.data || []) {
+        const email = String(s.email || '').toLowerCase().trim();
+        if (!email) continue;
+        const prev = userByEmail.get(email) || {};
+        userByEmail.set(email, {
+          ...prev,
+          id: s.user_id || s.id || prev.id || `stu_${email}`,
+          name: s.full_name || prev.name || 'Student',
+          email,
+          phone: s.phone || prev.phone || '',
+          role: prev.role === 'admin' ? 'admin' : 'student',
+          isActive: s.is_active !== false,
+          educationLevel: s.education_level || prev.educationLevel || 'Undergraduate',
+          college: s.college || prev.college || 'University / College',
+          stream: s.stream || prev.stream || 'Computer Science',
+          createdAt: s.created_at || prev.createdAt
+        });
+      }
+      for (const a of admRes.data || []) {
+        const email = String(a.email || '').toLowerCase().trim();
+        if (!email) continue;
+        const prev = userByEmail.get(email) || {};
+        userByEmail.set(email, {
+          ...prev,
+          id: a.user_id || a.id || prev.id || `adm_${email}`,
+          name: a.full_name || prev.name || 'Platform Administrator',
+          email,
+          role: 'admin',
+          isActive: a.is_active !== false,
+          createdAt: a.created_at || prev.createdAt
+        });
+      }
+      db.users = Array.from(userByEmail.values());
+      return true;
+    } catch (err) {
+      console.warn('Supabase startup hydration skipped:', err?.message || err);
+      return false;
+    }
   }
 };

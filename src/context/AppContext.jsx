@@ -255,6 +255,9 @@ export const AppProvider = ({ children }) => {
 
     setHistoryStack((prev) => [...prev, targetScreen]);
     setCurrentScreen(targetScreen);
+    if (typeof window !== 'undefined' && window.history?.pushState) {
+      window.history.pushState({ screen: targetScreen }, '', window.location.href);
+    }
   };
 
   const goBack = () => {
@@ -269,6 +272,22 @@ export const AppProvider = ({ children }) => {
     }
   };
 
+  // Support Android WebView / browser hardware back button navigation
+  useEffect(() => {
+    const onPopState = () => {
+      setHistoryStack((prev) => {
+        if (prev.length > 1) {
+          const next = prev.slice(0, -1);
+          setCurrentScreen(next[next.length - 1]);
+          return next;
+        }
+        return prev;
+      });
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   // Auth Operations
   const completeAuth = (userData, token) => {
     if (token) localStorage.setItem('cg_token', token);
@@ -280,8 +299,13 @@ export const AppProvider = ({ children }) => {
   const logout = () => {
     localStorage.removeItem('cg_token');
     localStorage.removeItem('cg_auth');
+    localStorage.removeItem('cg_user');
+    localStorage.removeItem('cg_mobile_auth_mode');
+    supabase.auth.signOut().catch(() => null);
+    setUser(INITIAL_USER);
     setIsAuthenticated(false);
-    navigate('login');
+    setHistoryStack(['login']);
+    setCurrentScreen('login');
   };
 
   // Bookmark Toggles
