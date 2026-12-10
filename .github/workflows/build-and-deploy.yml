@@ -112,9 +112,10 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # ---------------------------------------------------------------------------
-  # 2. DEPLOY LIVE APPLICATION TO GITHUB PAGES
+  # 2. DEPLOY PUBLIC WEBSITE & ADMIN PORTAL TO GITHUB PAGES
   # ---------------------------------------------------------------------------
   deploy-web:
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
@@ -125,16 +126,16 @@ jobs:
         with:
           node-version: 22
 
-      - name: Install Dependencies
-        run: npm install
+      - name: Install Public Website & Admin Dependencies
+        run: npm --prefix admin ci
 
-      - name: Build Web Application
-        run: npm run build
+      - name: Build Public Website & Admin Portal
+        run: npm --prefix admin run build
 
       - name: Deploy to GitHub Pages Branch
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./dist
+          publish_dir: ./admin/dist
           publish_branch: gh-pages
           force_orphan: true
