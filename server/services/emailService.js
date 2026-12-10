@@ -21,7 +21,10 @@ const getSmtpTransporter = () => {
     host,
     port,
     secure: port === 465,
-    auth: { user, pass }
+    auth: { user, pass },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000
   });
 };
 
@@ -85,6 +88,8 @@ export const sendOTPEmail = async (email, otp, purpose) => {
 
   const html = buildOtpHtml(heading, message, otp);
 
+  let lastSmtpError = "";
+
   // 1. Prefer Nodemailer SMTP when SMTP credentials are configured
   const transporter = getSmtpTransporter();
   if (transporter) {
@@ -101,7 +106,8 @@ export const sendOTPEmail = async (email, otp, purpose) => {
       console.log(`✔ Email delivered via Nodemailer SMTP (ID: ${info.messageId})`);
       return { sent: true, provider: "smtp", id: info.messageId };
     } catch (smtpErr) {
-      console.warn("Nodemailer SMTP warning:", smtpErr.message);
+      lastSmtpError = smtpErr.message || "SMTP delivery failed";
+      console.warn("Nodemailer SMTP warning:", lastSmtpError);
     }
   }
 
@@ -109,8 +115,11 @@ export const sendOTPEmail = async (email, otp, purpose) => {
   try {
     const resend = getResendClient();
     if (!resend) {
-      console.warn("ℹ Neither SMTP nor RESEND_API_KEY configured. Logged OTP in console.");
-      return { sent: false, provider: "console", note: "Email provider not configured" };
+      const configMsg = lastSmtpError
+        ? `SMTP failed (${lastSmtpError}) and RESEND_API_KEY is not set.`
+        : "Neither SMTP nor RESEND_API_KEY is configured in backend environment variables.";
+      console.warn("ℹ " + configMsg);
+      return { sent: false, provider: "console", error: configMsg };
     }
 
     const fromHeader =
@@ -128,8 +137,11 @@ export const sendOTPEmail = async (email, otp, purpose) => {
     }
 
     if (error) {
-      console.warn("Resend API warning (recipient restriction on testing domain):", error.message);
-      return { sent: false, provider: "console", error: error.message };
+      const combinedError = lastSmtpError
+        ? `${error.message} (SMTP error: ${lastSmtpError})`
+        : error.message;
+      console.warn("Resend API warning:", combinedError);
+      return { sent: false, provider: "console", error: combinedError };
     }
 
     console.log(`✔ Email delivered successfully via Resend API (ID: ${data?.id})`);
