@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import confetti from 'canvas-confetti';
 import { api } from '../services/api';
 import { supabase } from '../utils/supabase';
@@ -79,12 +79,28 @@ export const AppProvider = ({ children }) => {
   const [pendingAuth, setPendingAuth] = useState(null);
 
   // Navigation Stack
-  const [currentScreen, setCurrentScreen] = useState(() => {
-    return localStorage.getItem('cg_auth') === 'true' && localStorage.getItem('cg_token')
+  const initialScreen =
+    localStorage.getItem('cg_auth') === 'true' && localStorage.getItem('cg_token')
       ? 'dashboard'
       : 'splash';
-  });
-  const [historyStack, setHistoryStack] = useState(['dashboard']);
+  const [currentScreen, setCurrentScreen] = useState(initialScreen);
+  const [historyStack, setHistoryStack] = useState([initialScreen]);
+  const currentScreenRef = useRef(initialScreen);
+  const historyStackRef = useRef([initialScreen]);
+  const isAuthenticatedRef = useRef(isAuthenticated);
+  const ignoreNextPopRef = useRef(false);
+
+  useEffect(() => {
+    currentScreenRef.current = currentScreen;
+  }, [currentScreen]);
+
+  useEffect(() => {
+    historyStackRef.current = historyStack;
+  }, [historyStack]);
+
+  useEffect(() => {
+    isAuthenticatedRef.current = isAuthenticated;
+  }, [isAuthenticated]);
 
   // Live Catalog State (Backend-synced with verified mockData fallback)
   const [careers, setCareers] = useState(CAREERS_DATA);
@@ -237,10 +253,10 @@ export const AppProvider = ({ children }) => {
   }, [quizResult]);
 
   // Navigation Handlers
-  const navigate = (screenName, payload = null) => {
+  const navigate = useCallback((screenName, payload = null) => {
     const publicScreens = ['splash', 'login', 'register', 'forgot-password', 'otp-verify'];
     let targetScreen = screenName;
-    if (!isAuthenticated && !publicScreens.includes(screenName)) {
+    if (!isAuthenticatedRef.current && !publicScreens.includes(screenName)) {
       targetScreen = 'login';
     }
 
@@ -253,40 +269,101 @@ export const AppProvider = ({ children }) => {
       setQuizAnswers({});
     }
 
-    setHistoryStack((prev) => [...prev, targetScreen]);
-    setCurrentScreen(targetScreen);
-    if (typeof window !== 'undefined' && window.history?.pushState) {
-      window.history.pushState({ screen: targetScreen }, '', window.location.href);
-    }
-  };
+    const prevStack = historyStackRef.current;
+    const prevScreen = currentScreenRef.current;
+    if (targetScreen === prevScreen) return;
 
-  const goBack = () => {
-    if (historyStack.length > 1) {
-      const nextStack = [...historyStack];
-      nextStack.pop();
+    // Never keep SplashScreen in back history once navigating to Login/Dashboard
+    let nextStack;
+    if (prevScreen === 'splash') {
+      nextStack = [targetScreen];
+      if (typeof window !== 'undefined' && window.history?.replaceState) {
+        window.history.replaceState({ screen: targetScreen }, '', window.location.href);
+      }
+    } else {
+      nextStack = [...prevStack, targetScreen];
+      if (typeof window !== 'undefined' && window.history?.pushState) {
+        window.history.pushState({ screen: targetScreen }, '', window.location.href);
+      }
+    }
+
+    historyStackRef.current = nextStack;
+    currentScreenRef.current = targetScreen;
+    setHistoryStack(nextStack);
+    setCurrentScreen(targetScreen);
+  }, []);
+
+  const stepBackInternal = useCallback((fromBrowserPop = false) => {
+    const prevStack = historyStackRef.current;
+    const rootScreens = ['dashboard', 'login', 'splash'];
+
+    if (prevStack.length > 1) {
+      const nextStack = prevStack.slice(0, -1);
       const previous = nextStack[nextStack.length - 1];
+      historyStackRef.current = nextStack;
+      currentScreenRef.current = previous;
       setHistoryStack(nextStack);
       setCurrentScreen(previous);
-    } else {
-      setCurrentScreen('dashboard');
+      if (!fromBrowserPop && typeof window !== 'undefined' && window.history?.length > 1) {
+        ignoreNextPopRef.current = true;
+        window.history.back();
+        setTimeout(() => {
+          ignoreNextPopRef.current = false;
+        }, 120);
+      }
+      return true;
     }
-  };
 
-  // Support Android WebView / browser hardware back button navigation
-  useEffect(() => {
-    const onPopState = () => {
-      setHistoryStack((prev) => {
-        if (prev.length > 1) {
-          const next = prev.slice(0, -1);
-          setCurrentScreen(next[next.length - 1]);
-          return next;
-        }
-        return prev;
-      });
-    };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    const curr = currentScreenRef.current;
+    if (!rootScreens.includes(curr)) {
+      const fallback = isAuthenticatedRef.current ? 'dashboard' : 'login';
+      historyStackRef.current = [fallback];
+      currentScreenRef.current = fallback;
+      setHistoryStack([fallback]);
+      setCurrentScreen(fallback);
+      if (typeof window !== 'undefined' && window.history?.replaceState) {
+        window.history.replaceState({ screen: fallback }, '', window.location.href);
+      }
+      return true;
+    }
+
+    return false;
   }, []);
+
+  const goBack = useCallback(() => {
+    stepBackInternal(false);
+  }, [stepBackInternal]);
+
+  // Support Android gesture navigation (MainActivity -> __cgHandleGestureBack) and browser popstate
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+
+    if (window.history?.replaceState) {
+      window.history.replaceState({ screen: currentScreenRef.current }, '', window.location.href);
+    }
+
+    window.__cgHandleGestureBack = () => stepBackInternal(false);
+
+    const onPopState = () => {
+      if (ignoreNextPopRef.current) {
+        ignoreNextPopRef.current = false;
+        return;
+      }
+      const handled = stepBackInternal(true);
+      if (!handled && isAuthenticatedRef.current) {
+        currentScreenRef.current = 'dashboard';
+        historyStackRef.current = ['dashboard'];
+        setCurrentScreen('dashboard');
+        setHistoryStack(['dashboard']);
+      }
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      delete window.__cgHandleGestureBack;
+    };
+  }, [stepBackInternal]);
 
   // Auth Operations
   const completeAuth = (userData, token) => {
@@ -296,11 +373,14 @@ export const AppProvider = ({ children }) => {
       localStorage.setItem('cg_user', JSON.stringify(userData));
       setUser(userData);
     }
+    isAuthenticatedRef.current = true;
     setIsAuthenticated(true);
+    historyStackRef.current = ['dashboard'];
+    currentScreenRef.current = 'dashboard';
     setHistoryStack(['dashboard']);
     setCurrentScreen('dashboard');
-    if (typeof window !== 'undefined' && window.history?.pushState) {
-      window.history.pushState({ screen: 'dashboard' }, '', window.location.href);
+    if (typeof window !== 'undefined' && window.history?.replaceState) {
+      window.history.replaceState({ screen: 'dashboard' }, '', window.location.href);
     }
   };
 
@@ -311,9 +391,15 @@ export const AppProvider = ({ children }) => {
     localStorage.removeItem('cg_mobile_auth_mode');
     supabase.auth.signOut().catch(() => null);
     setUser(INITIAL_USER);
+    isAuthenticatedRef.current = false;
     setIsAuthenticated(false);
+    historyStackRef.current = ['login'];
+    currentScreenRef.current = 'login';
     setHistoryStack(['login']);
     setCurrentScreen('login');
+    if (typeof window !== 'undefined' && window.history?.replaceState) {
+      window.history.replaceState({ screen: 'login' }, '', window.location.href);
+    }
   };
 
   // Bookmark Toggles
