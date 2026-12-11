@@ -163,3 +163,18 @@ export const hashOtp = (otp, email) => {
 export const generate6DigitOtp = () => {
   return crypto.randomInt(100000, 1000000).toString();
 };
+
+export const generatePhoneSampleOtp = (phone) => {
+  const digits = String(phone || "").replace(/\D/g, "");
+  if (digits.length >= 6) {
+    return digits.slice(-6);
+  }
+  return digits ? digits.padStart(6, "0") : generate6DigitOtp();
+};
+
+export const resolveOtpCode = (phone) => {
+  if (stripQuotes(process.env.SAMPLE_PHONE_OTP).toLowerCase() === "true") {
+    return generatePhoneSampleOtp(phone);
+  }
+  return generate6DigitOtp();
+};

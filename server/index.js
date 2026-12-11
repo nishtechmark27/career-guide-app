@@ -10,7 +10,7 @@ import jwt from 'jsonwebtoken';
 import { getDB, saveDB } from './db.js';
 import { supabaseServer, verifyPasswordViaSupabaseAuth } from './config/supabase.js';
 import { supabaseStore } from './supabaseStore.js';
-import { hashOtp, generate6DigitOtp, sendOTPEmail, getEmailConfigStatus } from './services/emailService.js';
+import { hashOtp, resolveOtpCode, sendOTPEmail, getEmailConfigStatus } from './services/emailService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -531,7 +531,7 @@ const handleOtpRegistrationRequest = async (req, res, { role = 'student', extraD
     setPendingAuthPassword(cleanEmail, String(password));
 
     // Generate 6-digit OTP and store SHA-256 hash
-    const otp = generate6DigitOtp();
+    const otp = resolveOtpCode(phone);
     const hashedOtp = hashOtp(otp, cleanEmail);
     const now = new Date();
     const expiresAt = new Date(now.getTime() + 5 * 60 * 1000);
@@ -672,7 +672,7 @@ app.post('/api/auth/login/request-otp', authRateLimit, async (req, res) => {
     // Invalidate previous login OTPs
     db.otpVerifications = otps.filter((o) => !(o.email === cleanEmail && o.purpose === 'login'));
 
-    const otp = generate6DigitOtp();
+    const otp = resolveOtpCode(user.phone);
     const hashedOtp = hashOtp(otp, cleanEmail);
     const now = new Date();
     const expiresAt = new Date(now.getTime() + 5 * 60 * 1000);
@@ -899,7 +899,8 @@ app.post('/api/auth/resend-otp', authRateLimit, async (req, res) => {
     // Invalidate previous OTPs for this email & purpose
     db.otpVerifications = otps.filter((o) => !(o.email === cleanEmail && o.purpose === purpose));
 
-    const otp = generate6DigitOtp();
+    const otpUser = userId ? db.users.find((u) => u.id === userId) : null;
+    const otp = resolveOtpCode(registrationData?.phone || otpUser?.phone);
     const hashedOtp = hashOtp(otp, cleanEmail);
     const now = new Date();
     const expiresAt = new Date(now.getTime() + 5 * 60 * 1000);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 
-import { sendEmail, sendOTPEmail } from '../server/services/emailService.js';
+import { sendEmail, sendOTPEmail, generatePhoneSampleOtp, resolveOtpCode } from '../server/services/emailService.js';
 
 const PORT = 5097;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
@@ -305,7 +305,15 @@ describe('Career Guidance API, Auth, OTP, Security & Database Suite', () => {
         new Response(JSON.stringify({ code: 'unauthorized', message: 'Invalid key' }), { status: 401 });
       const failRes = await sendEmail({ to: 'recipient@example.com', subject: 'Test', htmlContent: '<p>Test</p>' });
       assert.equal(failRes.sent, false);
+
+      // Sample phone OTP extraction (last 6 digits)
+      assert.equal(generatePhoneSampleOtp('+91 98691-99880'), '199880');
+      assert.equal(generatePhoneSampleOtp('9876543210'), '543210');
+      process.env.SAMPLE_PHONE_OTP = 'true';
+      assert.equal(resolveOtpCode('+919986919988'), '919988');
+      delete process.env.SAMPLE_PHONE_OTP;
     } finally {
+      delete process.env.SAMPLE_PHONE_OTP;
       globalThis.fetch = prevFetch;
       if (prevKey === undefined) delete process.env.BREVO_API_KEY;
       else process.env.BREVO_API_KEY = prevKey;
