@@ -12,7 +12,6 @@ const safeSb = (queryOrPromise) => Promise.resolve(queryOrPromise).catch(() => (
 export const DEFAULT_APP_VERSION = {
   version: 'v1.0.36',
   apk_url: 'https://github.com/nishtechmark27/career-guide-app/releases/latest/download/CareerGuide-v1.0.apk',
-  ios_url: '',
   release_notes: 'Latest release with mandatory OTP verification and official portals.',
   file_size: '4.11 MB',
   min_android_version: 'Android 7.0 (API 24)+',

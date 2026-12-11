@@ -55,7 +55,6 @@ export const AdminDashboard = ({
   const [apkForm, setApkForm] = useState({
     version: catalog.currentAppVersion?.version || 'v1.0.36',
     apk_url: catalog.currentAppVersion?.apk_url || '',
-    ios_url: catalog.currentAppVersion?.ios_url || '',
     file_size: catalog.currentAppVersion?.file_size || '4.11 MB',
     min_android_version: catalog.currentAppVersion?.min_android_version || 'Android 7.0 (API 24)+',
     release_date: catalog.currentAppVersion?.release_date || '2026-12-10',
@@ -70,7 +69,6 @@ export const AdminDashboard = ({
       setApkForm({
         version: catalog.currentAppVersion.version || 'v1.0.36',
         apk_url: catalog.currentAppVersion.apk_url || '',
-        ios_url: catalog.currentAppVersion.ios_url || '',
         file_size: catalog.currentAppVersion.file_size || '4.11 MB',
         min_android_version: catalog.currentAppVersion.min_android_version || 'Android 7.0 (API 24)+',
         release_date: catalog.currentAppVersion.release_date || '2026-12-10',
@@ -658,11 +656,6 @@ export const AdminDashboard = ({
               <div>
                 <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '4px' }}>Published APK Download URL</label>
                 <input className="input-field" required value={apkForm.apk_url} onChange={(e) => setApkForm({ ...apkForm, apk_url: e.target.value })} />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '4px' }}>iOS Download URL (Optional — defaults to CareerGuide-iOS.mobileconfig)</label>
-                <input className="input-field" placeholder="Optional TestFlight, App Store, or .ipa link" value={apkForm.ios_url || ''} onChange={(e) => setApkForm({ ...apkForm, ios_url: e.target.value })} />
               </div>
 
               <div>

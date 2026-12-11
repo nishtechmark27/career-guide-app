@@ -38,7 +38,6 @@ export const PublicWebsite = ({
   const [viewAllType, setViewAllType] = useState(null); // 'jobs' | 'internships' | 'scholarships' | 'courses'
   const [modalSearch, setModalSearch] = useState('');
   const [legalModal, setLegalModal] = useState(null); // 'privacy' | 'terms'
-  const [downloadPlatform, setDownloadPlatform] = useState('android'); // 'android' | 'ios'
 
   const viewAllItems = useMemo(() => {
     if (!viewAllType) return [];
@@ -55,12 +54,6 @@ export const PublicWebsite = ({
 
   const apkEnabled = currentAppVersion?.is_download_enabled !== false && Boolean(currentAppVersion?.apk_url);
   const apkUrl = currentAppVersion?.apk_url || '';
-  const iosDownloadHref = currentAppVersion?.ios_url || './CareerGuide-iOS.mobileconfig';
-  const iosQrUrl =
-    currentAppVersion?.ios_url ||
-    (typeof window !== 'undefined'
-      ? `${window.location.origin}/CareerGuide-iOS.mobileconfig`
-      : 'https://nishtechmark27.github.io/career-guide-app/');
 
   return (
     <div style={{ minHeight: '100vh', background: '#ffffff', color: '#0f172a' }}>
@@ -653,50 +646,14 @@ export const PublicWebsite = ({
           <div className="download-showcase">
             <div>
               <span className="pill-tag pill-purple">
-                <Smartphone size={14} /> Mobile App for Android &amp; iOS
+                <Smartphone size={14} /> Android Mobile App
               </span>
               <h2 className="section-title" style={{ marginTop: '14px' }}>
                 Your Career Journey, One App Away.
               </h2>
-              <p style={{ fontSize: '16px', color: '#334155', marginBottom: '18px' }}>
-                Get access to career guidance, scholarships, internships and opportunities directly on your Android phone, iPhone, or iPad.
+              <p style={{ fontSize: '16px', color: '#334155', marginBottom: '24px' }}>
+                Get access to career guidance, scholarships, internships and opportunities directly from your Android mobile device.
               </p>
-
-              {/* Platform Switcher */}
-              <div style={{ display: 'inline-flex', gap: '8px', background: '#ffffff', padding: '5px', borderRadius: '14px', border: '1px solid #dbeafe', marginBottom: '20px' }}>
-                <button
-                  type="button"
-                  onClick={() => setDownloadPlatform('android')}
-                  style={{
-                    padding: '8px 16px',
-                    borderRadius: '10px',
-                    border: 'none',
-                    fontSize: '13.5px',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    background: downloadPlatform === 'android' ? '#2563eb' : 'transparent',
-                    color: downloadPlatform === 'android' ? '#ffffff' : '#475569'
-                  }}
-                >
-                  Android (.APK)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDownloadPlatform('ios')}
-                  style={{
-                    padding: '8px 16px',
-                    borderRadius: '10px',
-                    border: 'none',
-                    fontSize: '13.5px',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    background: downloadPlatform === 'ios' ? '#7c3aed' : 'transparent',
-                    color: downloadPlatform === 'ios' ? '#ffffff' : '#475569'
-                  }}
-                >
-                  iOS (iPhone / iPad)
-                </button>
-              </div>
 
               {/* Version & App Info Pills */}
               <div className="grid-2" style={{ gap: '12px', marginBottom: '24px' }}>
@@ -709,24 +666,20 @@ export const PublicWebsite = ({
                   <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>{currentAppVersion?.release_date || '2026-12-10'}</div>
                 </div>
                 <div style={{ background: '#ffffff', padding: '12px 14px', borderRadius: '14px', border: '1px solid #dbeafe' }}>
-                  <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>
-                    {downloadPlatform === 'ios' ? 'PACKAGE FORMAT' : 'APP SIZE'}
-                  </div>
+                  <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>APP SIZE</div>
                   <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
-                    {downloadPlatform === 'ios' ? 'iOS Web Clip (.mobileconfig)' : (currentAppVersion?.file_size || '4.11 MB')}
+                    {currentAppVersion?.file_size || '4.11 MB'}
                   </div>
                 </div>
                 <div style={{ background: '#ffffff', padding: '12px 14px', borderRadius: '14px', border: '1px solid #dbeafe' }}>
-                  <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>
-                    {downloadPlatform === 'ios' ? 'MINIMUM iOS' : 'MINIMUM ANDROID'}
-                  </div>
+                  <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>MINIMUM ANDROID</div>
                   <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
-                    {downloadPlatform === 'ios' ? 'iOS 14.0+ / iPadOS' : (currentAppVersion?.min_android_version || 'Android 7.0+')}
+                    {currentAppVersion?.min_android_version || 'Android 7.0+'}
                   </div>
                 </div>
               </div>
 
-              {/* Action Download Buttons (Android & iOS) */}
+              {/* Action Download Button (Android APK) */}
               {apkEnabled ? (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
                   <a
@@ -734,20 +687,10 @@ export const PublicWebsite = ({
                     download={`CareerGuide-${currentAppVersion?.version || 'latest'}.apk`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className={downloadPlatform === 'android' ? 'btn btn-primary' : 'btn btn-outline'}
-                    style={{ padding: '14px 22px', fontSize: '14.5px' }}
+                    className="btn btn-primary"
+                    style={{ padding: '14px 24px', fontSize: '15px' }}
                   >
                     <Download size={18} /> Download Android (.APK)
-                  </a>
-                  <a
-                    href={iosDownloadHref}
-                    download={currentAppVersion?.ios_url ? undefined : 'CareerGuide-iOS.mobileconfig'}
-                    target={currentAppVersion?.ios_url ? '_blank' : undefined}
-                    rel={currentAppVersion?.ios_url ? 'noopener noreferrer' : undefined}
-                    className={downloadPlatform === 'ios' ? 'btn btn-primary' : 'btn btn-outline'}
-                    style={{ padding: '14px 22px', fontSize: '14.5px' }}
-                  >
-                    <Download size={18} /> Download for iOS (.mobileconfig)
                   </a>
                 </div>
               ) : (
@@ -759,23 +702,14 @@ export const PublicWebsite = ({
               {/* Install Instructions */}
               <div style={{ marginTop: '20px', background: 'rgba(255,255,255,0.75)', padding: '14px 16px', borderRadius: '14px', border: '1px solid #dbeafe' }}>
                 <div style={{ fontSize: '13px', fontWeight: 700, marginBottom: '6px', color: '#1e3a8a' }}>
-                  {downloadPlatform === 'ios' ? 'iPhone & iPad Installation Guide' : 'Quick Android Installation Guide'}
+                  Quick Android Installation Guide
                 </div>
-                {downloadPlatform === 'ios' ? (
-                  <ol style={{ paddingLeft: '18px', fontSize: '13px', color: '#475569', lineHeight: 1.7 }}>
-                    <li>Open this page in <strong>Safari</strong> on your iPhone/iPad and tap <strong>Download for iOS (.mobileconfig)</strong> (or scan the iOS QR code).</li>
-                    <li>When prompted, tap <strong>Allow</strong> to download the Career Guide configuration profile.</li>
-                    <li>Open iPhone <strong>Settings → Profile Downloaded → Install</strong> to add the fullscreen Career Guide app to your Home Screen.</li>
-                    <li>Alternatively, tap Safari&apos;s <strong>Share</strong> button and choose <strong>Add to Home Screen</strong>.</li>
-                  </ol>
-                ) : (
-                  <ol style={{ paddingLeft: '18px', fontSize: '13px', color: '#475569', lineHeight: 1.7 }}>
-                    <li>Tap <strong>Download Android (.APK)</strong> or scan the QR code with your phone camera.</li>
-                    <li>Open the downloaded <code>CareerGuide.apk</code> file from your notifications or Downloads folder.</li>
-                    <li>If prompted, select <strong>Allow from this source</strong> in Android Settings.</li>
-                    <li>Tap <strong>Install</strong> and verify your student account via Email OTP.</li>
-                  </ol>
-                )}
+                <ol style={{ paddingLeft: '18px', fontSize: '13px', color: '#475569', lineHeight: 1.7 }}>
+                  <li>Tap <strong>Download Android (.APK)</strong> or scan the QR code with your phone camera.</li>
+                  <li>Open the downloaded <code>CareerGuide.apk</code> file from your notifications or Downloads folder.</li>
+                  <li>If prompted, select <strong>Allow from this source</strong> in Android Settings.</li>
+                  <li>Tap <strong>Install</strong> and verify your student account via Email OTP.</li>
+                </ol>
               </div>
             </div>
 
@@ -802,7 +736,7 @@ export const PublicWebsite = ({
               <div style={{ background: '#ffffff', padding: '20px', borderRadius: '20px', border: '1px solid #dbeafe', textAlign: 'center', boxShadow: '0 10px 25px rgba(37, 99, 235, 0.1)' }}>
                 {apkEnabled ? (
                   <QRCodeSVG
-                    value={downloadPlatform === 'ios' ? iosQrUrl : apkUrl}
+                    value={apkUrl}
                     size={146}
                     bgColor="#ffffff"
                     fgColor="#0f172a"
@@ -814,10 +748,10 @@ export const PublicWebsite = ({
                   </div>
                 )}
                 <div style={{ fontSize: '13px', fontWeight: 700, marginTop: '12px', color: '#0f172a' }}>
-                  {downloadPlatform === 'ios' ? 'Scan to Install on iOS' : 'Scan to Download APK'}
+                  Scan to Download APK
                 </div>
                 <div style={{ fontSize: '11.5px', color: '#64748b' }}>
-                  {downloadPlatform === 'ios' ? 'Downloads CareerGuide-iOS.mobileconfig' : `Points directly to ${currentAppVersion?.version}`}
+                  {`Points directly to ${currentAppVersion?.version}`}
                 </div>
               </div>
             </div>
