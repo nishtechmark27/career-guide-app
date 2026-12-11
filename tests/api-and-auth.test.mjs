@@ -264,6 +264,49 @@ describe('Career Guidance API, Auth, OTP, Security & Database Suite', () => {
     assert.equal(statsRes.status, 200);
   });
 
+  test('Demo login works for fixed student and admin sandbox accounts without weakening role guards', async () => {
+    const stuDemo = await fetch(`${BASE_URL}/api/auth/demo-login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'student' })
+    });
+    assert.equal(stuDemo.status, 200);
+    const stuJson = await stuDemo.json();
+    assert.equal(stuJson.demo, true);
+    assert.equal(stuJson.user?.email, 'student@email.com');
+    assert.equal(stuJson.user?.role, 'student');
+    assert.ok(stuJson.token);
+
+    const stuOnAdmin = await fetch(`${BASE_URL}/api/admin/stats`, {
+      headers: { Authorization: `Bearer ${stuJson.token}` }
+    });
+    assert.equal(stuOnAdmin.status, 403);
+
+    const admDemo = await fetch(`${BASE_URL}/api/auth/demo-login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'admin' })
+    });
+    assert.equal(admDemo.status, 200);
+    const admJson = await admDemo.json();
+    assert.equal(admJson.demo, true);
+    assert.equal(admJson.user?.email, 'admin@careerguide.com');
+    assert.equal(admJson.user?.role, 'admin');
+    assert.ok(admJson.token);
+
+    const admStats = await fetch(`${BASE_URL}/api/admin/stats`, {
+      headers: { Authorization: `Bearer ${admJson.token}` }
+    });
+    assert.equal(admStats.status, 200);
+
+    const badRole = await fetch(`${BASE_URL}/api/auth/demo-login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'superadmin' })
+    });
+    assert.equal(badRole.status, 400);
+  });
+
   test('Brevo HTTPS email sender builds exact API payload, handles errors safely & keeps user error simple', async () => {
     const prevKey = process.env.BREVO_API_KEY;
     const prevSender = process.env.BREVO_SENDER_EMAIL;

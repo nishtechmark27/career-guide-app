@@ -122,6 +122,20 @@ export const AdminLogin = ({ onBackToWebsite, onLoginSuccess, initialMode = 'log
     }
   };
 
+  const handleDemoLogin = async () => {
+    setError('');
+    setInfo('');
+    setLoading(true);
+    try {
+      const res = await portalService.demoAdminLogin();
+      onLoginSuccess(res.user);
+    } catch (err) {
+      setError(err.message || 'Unable to start demo admin session.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const isRegister = mode === 'register';
 
   return (
@@ -401,6 +415,25 @@ export const AdminLogin = ({ onBackToWebsite, onLoginSuccess, initialMode = 'log
               </div>
             </form>
           )}
+
+          {/* Quick Demo Access available across Login, Create Account & OTP steps */}
+          <div style={{ marginTop: '16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div style={{ flex: 1, height: '1px', background: '#e2e8f0' }} />
+              <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#94a3b8' }}>OR QUICK DEMO</span>
+              <div style={{ flex: 1, height: '1px', background: '#e2e8f0' }} />
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-outline"
+              disabled={loading}
+              onClick={handleDemoLogin}
+              style={{ width: '100%', padding: '11px', fontSize: '13.5px' }}
+            >
+              Demo Admin Login (admin@careerguide.com)
+            </button>
+          </div>
         </div>
 
         {/* Concise Admin Capabilities & Access Guide */}

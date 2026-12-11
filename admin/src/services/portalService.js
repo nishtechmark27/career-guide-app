@@ -420,6 +420,22 @@ export const portalService = {
     return res;
   },
 
+  async demoAdminLogin() {
+    const res = await apiRequest('/api/auth/demo-login', {
+      method: 'POST',
+      body: JSON.stringify({ role: 'admin' })
+    });
+    if (res.user?.role !== 'admin') {
+      throw new Error('Demo administrator login failed.');
+    }
+    localStorage.setItem('cg_admin_auth_mode', 'express');
+    if (res.token) {
+      localStorage.setItem('cg_admin_token', res.token);
+      localStorage.setItem('cg_admin_user', JSON.stringify(res.user));
+    }
+    return res;
+  },
+
   async signOutAdmin() {
     localStorage.removeItem('cg_admin_token');
     localStorage.removeItem('cg_admin_user');

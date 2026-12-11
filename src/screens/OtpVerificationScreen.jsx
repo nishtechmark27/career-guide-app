@@ -14,7 +14,31 @@ export const OtpVerificationScreen = ({
   const [successMsg, setSuccessMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [cooldown, setCooldown] = useState(30);
+  const [demoLoading, setDemoLoading] = useState(false);
   const inputRefs = useRef([]);
+
+  const handleDemoStudentLogin = async () => {
+    setError('');
+    setSuccessMsg('');
+    setDemoLoading(true);
+    try {
+      const res = await api.demoLogin('student');
+      if (setPendingAuth) setPendingAuth(null);
+      if (onSuccess) {
+        onSuccess(res.user, res.token);
+      } else if (completeAuth) {
+        completeAuth(res.user, res.token);
+      } else {
+        if (res.user) setUser(res.user);
+        setIsAuthenticated(true);
+        navigate('dashboard');
+      }
+    } catch (err) {
+      setError(err.message || 'Unable to start demo student session.');
+    } finally {
+      setDemoLoading(false);
+    }
+  };
 
   const email = (propEmail || pendingAuth?.email || '').trim().toLowerCase();
   const purpose = propPurpose || pendingAuth?.purpose || 'login'; // 'login' or 'registration'
@@ -321,6 +345,26 @@ export const OtpVerificationScreen = ({
             </button>
           )}
         </div>
+
+        <button
+          id="otp-demo-student-login"
+          type="button"
+          onClick={handleDemoStudentLogin}
+          disabled={isSubmitting || demoLoading}
+          className="form-link-center"
+          style={{
+            marginTop: '4px',
+            padding: '10px 12px',
+            borderRadius: '10px',
+            border: '1px solid #C7D2FE',
+            background: '#F5F7FF',
+            color: '#4338CA',
+            fontWeight: 600,
+            fontSize: '12.5px'
+          }}
+        >
+          {demoLoading ? 'Signing in...' : 'Demo Student Login (student@email.com)'}
+        </button>
       </form>
     </div>
   );

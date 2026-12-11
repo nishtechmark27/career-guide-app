@@ -111,6 +111,11 @@ export const api = {
     return this._postAuth('/api/auth/resend-otp', { email, purpose }, 'Failed to resend OTP');
   },
 
+  // Sandbox Demo Login (student@email.com)
+  async demoLogin(role = 'student') {
+    return this._postAuth('/api/auth/demo-login', { role }, 'Demo login failed');
+  },
+
   async getProfile() {
     try {
       const res = await fetchFast('/api/auth/profile', { headers: getHeaders() });

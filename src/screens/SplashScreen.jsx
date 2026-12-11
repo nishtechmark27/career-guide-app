@@ -1,9 +1,11 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { IconCareers, IconSparkles } from '../components/icons';
+import { IconCareers } from '../components/icons';
+import { api } from '../services/api';
 
 export const SplashScreen = () => {
-  const { navigate, isAuthenticated } = useApp();
+  const { navigate, isAuthenticated, completeAuth } = useApp();
+  const [demoLoading, setDemoLoading] = useState(false);
 
   // Auto transition after 2.5s or click button
   useEffect(() => {
@@ -16,6 +18,19 @@ export const SplashScreen = () => {
     }, 2500);
     return () => clearTimeout(timer);
   }, [isAuthenticated, navigate]);
+
+  const handleDemoStudent = async () => {
+    if (demoLoading) return;
+    setDemoLoading(true);
+    try {
+      const res = await api.demoLogin('student');
+      completeAuth(res.user, res.token);
+    } catch {
+      navigate('login');
+    } finally {
+      setDemoLoading(false);
+    }
+  };
 
   return (
     <div className="splash-container">
@@ -59,6 +74,28 @@ export const SplashScreen = () => {
       >
         <span>Get Started</span>
       </button>
+
+      {!isAuthenticated && (
+        <button
+          id="splash-demo-login"
+          type="button"
+          disabled={demoLoading}
+          onClick={handleDemoStudent}
+          style={{
+            marginTop: '12px',
+            background: 'rgba(255,255,255,0.16)',
+            color: '#FFFFFF',
+            border: '1px solid rgba(255,255,255,0.45)',
+            borderRadius: '999px',
+            padding: '10px 20px',
+            fontSize: '13px',
+            fontWeight: 600,
+            cursor: demoLoading ? 'not-allowed' : 'pointer'
+          }}
+        >
+          {demoLoading ? 'Entering Demo...' : 'Demo Student Login'}
+        </button>
+      )}
     </div>
   );
 };

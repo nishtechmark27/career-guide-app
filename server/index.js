@@ -949,6 +949,32 @@ app.post('/api/auth/register', (req, res) => {
   });
 });
 
+// Explicit sandbox Demo Login (strictly scoped to seeded demo accounts; leaves real user OTP intact)
+app.post('/api/auth/demo-login', authRateLimit, (req, res) => {
+  const requestedRole = String(req.body?.role || 'student').toLowerCase().trim();
+  if (requestedRole !== 'student' && requestedRole !== 'admin') {
+    return res.status(400).json({ error: 'Invalid demo role. Use "student" or "admin".' });
+  }
+  const db = getDB();
+  const demoEmail = requestedRole === 'admin' ? 'admin@careerguide.com' : 'student@email.com';
+  const demoUser = db.users.find((u) => u.email.toLowerCase() === demoEmail);
+  if (!demoUser) {
+    return res.status(404).json({ error: 'Demo account is not available.' });
+  }
+  if (requestedRole === 'admin') {
+    logAdminActivity(db, demoUser.email, 'DEMO_LOGIN', 'admin_session', demoUser.id, 'Signed in via Demo Admin Login');
+    saveDB(db);
+  }
+  const token = signSessionToken(demoUser);
+  return res.json({
+    success: true,
+    demo: true,
+    message: `Signed in with demo ${requestedRole} account.`,
+    token,
+    user: formatUserResponse(demoUser)
+  });
+});
+
 app.get('/api/auth/profile', requireAuth, (req, res) => {
   res.json({ success: true, user: formatUserResponse(req.authUser) });
 });

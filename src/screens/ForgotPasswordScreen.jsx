@@ -1,13 +1,28 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../utils/supabase';
+import { api } from '../services/api';
 
 export const ForgotPasswordScreen = () => {
-  const { navigate } = useApp();
+  const { navigate, completeAuth } = useApp();
   const [email, setEmail] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
   const [error, setError] = useState('');
+
+  const handleDemoStudentLogin = async () => {
+    setError('');
+    setDemoLoading(true);
+    try {
+      const res = await api.demoLogin('student');
+      completeAuth(res.user, res.token);
+    } catch (err) {
+      setError(err?.message || 'Unable to start demo student session.');
+    } finally {
+      setDemoLoading(false);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -106,6 +121,25 @@ export const ForgotPasswordScreen = () => {
             className="form-link-center"
           >
             Back to log in
+          </button>
+
+          <button
+            id="reset-demo-student-login"
+            type="button"
+            disabled={loading || demoLoading}
+            onClick={handleDemoStudentLogin}
+            className="form-link-center"
+            style={{
+              padding: '10px 12px',
+              borderRadius: '10px',
+              border: '1px solid #C7D2FE',
+              background: '#F5F7FF',
+              color: '#4338CA',
+              fontWeight: 600,
+              fontSize: '13px'
+            }}
+          >
+            {demoLoading ? 'Signing in...' : 'Demo Student Login (student@email.com)'}
           </button>
         </form>
       )}

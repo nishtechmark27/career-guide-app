@@ -17,7 +17,7 @@
     "cap:build": "vite build && cap sync android",
     "android": "vite build && cap sync android && cap run android",
     "open:android": "cap open android",
-    "test": "node --test tests/api-and-auth.test.mjs",
+    "test": "node --test --test-isolation=none --test-reporter=spec tests/api-and-auth.test.mjs",
     "typecheck": "npx oxlint src admin/src server"
   },
   "dependencies": {

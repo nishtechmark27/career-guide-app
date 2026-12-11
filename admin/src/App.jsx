@@ -171,6 +171,10 @@ export default function App() {
       isAdminLoggedIn={Boolean(adminUser)}
       onNavigateLogin={(mode = 'login') => navigateTo('login', mode)}
       onOpenAdmin={() => navigateTo(adminUser ? 'admin' : 'login')}
+      onDemoAdminLogin={async () => {
+        const res = await portalService.demoAdminLogin();
+        handleLoginSuccess(res.user);
+      }}
     />
   );
 }

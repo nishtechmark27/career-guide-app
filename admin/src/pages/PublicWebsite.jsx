@@ -5,7 +5,7 @@ import {
   Download, Smartphone, CheckCircle2, ArrowRight, ExternalLink, Search,
   ShieldCheck, X, Menu, UserPlus, RefreshCw, Lock
 } from 'lucide-react';
-import { DEFAULT_WEBSITE_CONTENT } from '../services/portalService';
+import { DEFAULT_WEBSITE_CONTENT, portalService } from '../services/portalService';
 
 const FEATURE_ICON_MAP = {
   career: Compass,
@@ -22,7 +22,8 @@ export const PublicWebsite = ({
   catalog,
   onNavigateLogin,
   isAdminLoggedIn,
-  onOpenAdmin
+  onOpenAdmin,
+  onDemoAdminLogin
 }) => {
   const {
     websiteContent,
@@ -38,6 +39,25 @@ export const PublicWebsite = ({
   const [viewAllType, setViewAllType] = useState(null); // 'jobs' | 'internships' | 'scholarships' | 'courses'
   const [modalSearch, setModalSearch] = useState('');
   const [legalModal, setLegalModal] = useState(null); // 'privacy' | 'terms'
+  const [demoLoading, setDemoLoading] = useState(false);
+
+  const handleQuickDemoAdmin = async () => {
+    if (demoLoading) return;
+    setDemoLoading(true);
+    try {
+      if (onDemoAdminLogin) {
+        await onDemoAdminLogin();
+      } else {
+        await portalService.demoAdminLogin();
+        onOpenAdmin();
+      }
+    } catch (err) {
+      console.error('Demo admin login failed:', err);
+      onNavigateLogin('login');
+    } finally {
+      setDemoLoading(false);
+    }
+  };
 
   const viewAllItems = useMemo(() => {
     if (!viewAllType) return [];
@@ -89,9 +109,20 @@ export const PublicWebsite = ({
                 <ShieldCheck size={16} /> Admin Dashboard
               </button>
             ) : (
-              <button className="btn btn-primary" onClick={() => onNavigateLogin('login')}>
-                <ShieldCheck size={16} /> Admin Login
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={handleQuickDemoAdmin}
+                  disabled={demoLoading}
+                  style={{ padding: '9px 14px', fontSize: '13px' }}
+                >
+                  {demoLoading ? 'Signing in...' : 'Demo Admin'}
+                </button>
+                <button className="btn btn-primary" onClick={() => onNavigateLogin('login')}>
+                  <ShieldCheck size={16} /> Admin Login
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -136,6 +167,19 @@ export const PublicWebsite = ({
             >
               {isAdminLoggedIn ? 'Admin Dashboard' : 'Admin Login'}
             </button>
+            {!isAdminLoggedIn && (
+              <button
+                type="button"
+                disabled={demoLoading}
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  handleQuickDemoAdmin();
+                }}
+                style={{ textAlign: 'left', background: 'none', border: 'none', color: '#7c3aed', fontWeight: 700, padding: 0, cursor: 'pointer', fontSize: '14.5px' }}
+              >
+                {demoLoading ? 'Signing into Demo Admin...' : 'Demo Admin Login'}
+              </button>
+            )}
           </div>
         )}
       </header>
@@ -625,14 +669,25 @@ export const PublicWebsite = ({
                   <ShieldCheck size={18} /> {isAdminLoggedIn ? 'Open Admin Dashboard' : 'Go to Admin Login'} <ArrowRight size={17} />
                 </button>
                 {!isAdminLoggedIn && (
-                  <button
-                    type="button"
-                    className="btn btn-outline"
-                    style={{ padding: '14px 22px', fontSize: '14.5px' }}
-                    onClick={() => onNavigateLogin('register')}
-                  >
-                    <UserPlus size={17} /> Create Professional Admin Account
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      style={{ padding: '14px 22px', fontSize: '14.5px' }}
+                      onClick={() => onNavigateLogin('register')}
+                    >
+                      <UserPlus size={17} /> Create Professional Admin Account
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      disabled={demoLoading}
+                      style={{ padding: '14px 22px', fontSize: '14.5px', borderColor: '#7c3aed', color: '#7c3aed' }}
+                      onClick={handleQuickDemoAdmin}
+                    >
+                      {demoLoading ? 'Starting Demo...' : 'Demo Admin Login'}
+                    </button>
+                  </>
                 )}
               </div>
             </div>

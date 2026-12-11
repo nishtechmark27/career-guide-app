@@ -49,6 +49,23 @@ export const RegisterScreen = () => {
     }
   };
 
+  const handleDemoStudentLogin = async () => {
+    setError('');
+    setLoading(true);
+    try {
+      const res = await api.demoLogin('student');
+      if (res.success && res.user) {
+        completeAuth(res.user, res.token);
+      } else {
+        setError(res.error || 'Demo login failed.');
+      }
+    } catch (err) {
+      setError(err.message || 'Unable to start demo session.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // If OTP has been dispatched, display mandatory OTP Verification
   if (showOtp) {
     return (
@@ -168,6 +185,25 @@ export const RegisterScreen = () => {
           style={{ marginTop: '8px', height: '46px', opacity: loading ? 0.7 : 1 }}
         >
           <span>{loading ? 'Sending Verification OTP...' : 'Send OTP & Create Account →'}</span>
+        </button>
+
+        <button
+          id="register-demo-student-login"
+          type="button"
+          onClick={handleDemoStudentLogin}
+          disabled={loading}
+          style={{
+            height: '42px',
+            borderRadius: '10px',
+            border: '1.5px solid #bfdbfe',
+            background: '#eff6ff',
+            color: '#1d4ed8',
+            fontWeight: 600,
+            fontSize: '13.5px',
+            cursor: loading ? 'not-allowed' : 'pointer'
+          }}
+        >
+          Demo Student Login (student@email.com)
         </button>
 
         {/* Already registered? Log in */}
