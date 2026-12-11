@@ -1,57 +1,17 @@
 import crypto from "crypto";
-import nodemailer from "nodemailer";
-import { Resend } from "resend";
 
-const getResendClient = () => {
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) return null;
-  return new Resend(apiKey);
-};
+const BREVO_ENDPOINT = "https://api.brevo.com/v3/smtp/email";
+const BREVO_TIMEOUT_MS = 10000;
+const APP_NAME = "Career Guidance and Information Portal";
 
-const isPlaceholder = (val) => /yourgmail|your16char|placeholder|example\.com/i.test(String(val || ''));
-
-const getSmtpTransporter = () => {
-  const host = process.env.SMTP_HOST;
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
-  if (!host || !user || !pass || isPlaceholder(user) || isPlaceholder(pass)) return null;
-
-  const port = Number(process.env.SMTP_PORT || 587);
-  return nodemailer.createTransport({
-    host,
-    port,
-    secure: port === 465,
-    family: 4,
-    auth: { user, pass },
-    connectionTimeout: 10000,
-    greetingTimeout: 10000,
-    socketTimeout: 15000
-  });
-};
-
-const parseSenderAddress = (raw, fallbackEmail) => {
-  const str = String(raw || "").trim();
-  const match = str.match(/^(?:"?([^"<]+)"?\s*)?<([^>\s]+@[^>\s]+)>$/);
-  if (match) {
-    return {
-      name: (match[1] || "Career Guidance and Information Portal").trim(),
-      email: match[2].trim()
-    };
-  }
-  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(str)) {
-    return { name: "Career Guidance and Information Portal", email: str };
-  }
-  return {
-    name: "Career Guidance and Information Portal",
-    email: fallbackEmail || "noreply@careerguide.app"
-  };
-};
+const isPlaceholder = (val) =>
+  /your_|yourgmail|your16char|placeholder|example\.com/i.test(String(val || ""));
 
 const buildOtpHtml = (heading, message, otp) => `
   <div style="background:#f4f6fb;padding:35px 15px;font-family:Arial,sans-serif;">
     <div style="max-width:500px;margin:auto;background:#ffffff;padding:35px;border-radius:14px;border:1px solid #e2e8f0;">
       <h2 style="color:#2563eb;text-align:center;margin-bottom:6px;">
-        Career Guidance and Information Portal
+        ${APP_NAME}
       </h2>
       <h3 style="color:#172554;text-align:center;margin-top:0;">
         ${heading}
@@ -72,18 +32,67 @@ const buildOtpHtml = (heading, message, otp) => `
       </p>
       <hr style="border:none;border-top:1px solid #e2e8f0;margin:22px 0;">
       <p style="font-size:12px;color:#94a3b8;text-align:center;margin:0;">
-        Career Guidance and Information Portal<br>
+        ${APP_NAME}<br>
         Guiding Students Towards Better Futures.
       </p>
     </div>
   </div>
 `;
 
+export const sendEmail = async ({ to, subject, htmlContent }) => {
+  const apiKey = (process.env.BREVO_API_KEY || "").trim();
+  const senderEmail = (process.env.BREVO_SENDER_EMAIL || "").trim();
+
+  if (!apiKey || isPlaceholder(apiKey) || !senderEmail || isPlaceholder(senderEmail)) {
+    console.error("[BREVO MAIL ERROR] Missing or invalid BREVO_API_KEY or BREVO_SENDER_EMAIL environment variable.");
+    return { sent: false, provider: "brevo" };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), BREVO_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(BREVO_ENDPOINT, {
+      method: "POST",
+      signal: controller.signal,
+      headers: {
+        "api-key": apiKey,
+        "content-type": "application/json",
+        accept: "application/json"
+      },
+      body: JSON.stringify({
+        sender: {
+          name: APP_NAME,
+          email: senderEmail
+        },
+        to: [{ email: to }],
+        subject,
+        htmlContent
+      })
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      console.error(`[BREVO MAIL ERROR] HTTP ${response.status}:`, JSON.stringify(data));
+      return { sent: false, provider: "brevo" };
+    }
+
+    console.log(`✔ Email delivered via Brevo HTTPS API (ID: ${data?.messageId || "ok"})`);
+    return { sent: true, provider: "brevo", id: data?.messageId };
+  } catch (err) {
+    console.error("[BREVO MAIL ERROR] Request failed:", err?.name === "AbortError" ? `Timed out after ${BREVO_TIMEOUT_MS}ms` : err?.message || err);
+    return { sent: false, provider: "brevo" };
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 export const sendOTPEmail = async (email, otp, purpose) => {
   const subject =
     purpose === "registration"
-      ? "Verify Your Account – Career Guidance and Information Portal"
-      : "Your Login Verification Code – Career Guidance and Information Portal";
+      ? `Verify Your Account – ${APP_NAME}`
+      : `Your Login Verification Code – ${APP_NAME}`;
 
   const heading =
     purpose === "registration"
@@ -92,7 +101,7 @@ export const sendOTPEmail = async (email, otp, purpose) => {
 
   const message =
     purpose === "registration"
-      ? "Thank you for joining Career Guidance and Information Portal. Enter this 6-digit verification code to activate your account."
+      ? `Thank you for joining ${APP_NAME}. Enter this 6-digit verification code to activate your account.`
       : "A login attempt was made on your account. Enter the verification code below to securely access your account.";
 
   // Never print plaintext OTP codes to stdout in production
@@ -101,122 +110,14 @@ export const sendOTPEmail = async (email, otp, purpose) => {
     console.log(`📧 [OTP DISPATCH] ${purpose ? purpose.toUpperCase() : "AUTH"}`);
     console.log(`To: ${email}`);
     console.log(`6-Digit OTP Code: ${otp}`);
-    console.log("Expires in 5 minutes | App: Career Guidance and Information Portal");
+    console.log(`Expires in 5 minutes | App: ${APP_NAME}`);
     console.log("======================================================\n");
   }
 
-  const html = buildOtpHtml(heading, message, otp);
-
-  let lastEmailError = "";
-
-  // 1. Prefer Brevo HTTPS API (port 443 — bypasses Railway outbound SMTP firewall)
-  const brevoApiKey = (process.env.BREVO_API_KEY || "").trim();
-  if (brevoApiKey && !isPlaceholder(brevoApiKey)) {
-    try {
-      const emailFromIsSandbox = /onboarding@resend\.dev/i.test(process.env.EMAIL_FROM || "");
-      const rawFrom =
-        process.env.BREVO_FROM ||
-        process.env.SMTP_FROM ||
-        (!emailFromIsSandbox && process.env.EMAIL_FROM) ||
-        process.env.SMTP_USER;
-      const sender = parseSenderAddress(rawFrom, process.env.SMTP_USER);
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 12000);
-      const brevoRes = await fetch("https://api.brevo.com/v3/smtp/email", {
-        method: "POST",
-        signal: controller.signal,
-        headers: {
-          "api-key": brevoApiKey,
-          "Content-Type": "application/json",
-          Accept: "application/json"
-        },
-        body: JSON.stringify({
-          sender,
-          to: [{ email }],
-          subject,
-          htmlContent: html
-        })
-      });
-      clearTimeout(timer);
-      const brevoData = await brevoRes.json().catch(() => ({}));
-      if (brevoRes.ok && brevoData?.messageId) {
-        console.log(`✔ Email delivered via Brevo HTTPS API (ID: ${brevoData.messageId})`);
-        return { sent: true, provider: "brevo", id: brevoData.messageId };
-      }
-      lastEmailError = `Brevo API failed (${brevoRes.status}): ${brevoData?.message || "Unknown error"}`;
-      console.warn(lastEmailError);
-    } catch (brevoErr) {
-      lastEmailError = `Brevo API error: ${brevoErr?.message || "Request failed"}`;
-      console.warn(lastEmailError);
-    }
-  }
-
-  // 2. Fallback to Nodemailer SMTP when SMTP credentials are configured
-  const transporter = getSmtpTransporter();
-  if (transporter) {
-    try {
-      const emailFromIsSandbox = /onboarding@resend\.dev/i.test(process.env.EMAIL_FROM || "");
-      const fromAddress =
-        process.env.SMTP_FROM ||
-        (!emailFromIsSandbox && process.env.EMAIL_FROM) ||
-        `"Career Guidance and Information Portal" <${process.env.SMTP_USER}>`;
-      const info = await transporter.sendMail({
-        from: fromAddress,
-        to: email,
-        subject,
-        html
-      });
-      console.log(`✔ Email delivered via Nodemailer SMTP (ID: ${info.messageId})`);
-      return { sent: true, provider: "smtp", id: info.messageId };
-    } catch (smtpErr) {
-      const smtpMsg = `SMTP failed (${smtpErr.message || "SMTP delivery failed"})`;
-      lastEmailError = lastEmailError ? `${lastEmailError}; ${smtpMsg}` : smtpMsg;
-      console.warn("Nodemailer SMTP warning:", smtpErr.message);
-    }
-  }
-
-  // 3. Fallback Resend HTTPS API delivery
-  try {
-    const resend = getResendClient();
-    if (!resend) {
-      const configMsg = lastEmailError
-        ? `${lastEmailError} and RESEND_API_KEY is not set.`
-        : "Neither BREVO_API_KEY, SMTP, nor RESEND_API_KEY is configured in backend environment variables.";
-      console.warn("ℹ " + configMsg);
-      return { sent: false, provider: "console", error: configMsg };
-    }
-
-    const fromHeader =
-      process.env.EMAIL_FROM ||
-      "Career Guidance and Information Portal <onboarding@resend.dev>";
-
-    const payload = { from: fromHeader, to: [email], subject, html };
-
-    let { data, error } = await resend.emails.send(payload);
-    if (error && /unable to fetch|network|timeout/i.test(error.message || "")) {
-      await new Promise((r) => setTimeout(r, 500));
-      const retry = await resend.emails.send(payload);
-      data = retry.data;
-      error = retry.error;
-    }
-
-    if (error) {
-      const combinedError = lastEmailError
-        ? `${error.message} (${lastEmailError})`
-        : error.message;
-      console.warn("Resend API warning:", combinedError);
-      return { sent: false, provider: "console", error: combinedError };
-    }
-
-    console.log(`✔ Email delivered successfully via Resend API (ID: ${data?.id})`);
-    return { sent: true, provider: "resend", id: data?.id };
-  } catch (error) {
-    console.error("OTP Email Error:", error.message);
-    return { sent: false, provider: "console", error: error.message };
-  }
+  const htmlContent = buildOtpHtml(heading, message, otp);
+  return sendEmail({ to: email, subject, htmlContent });
 };
 
-// Aliases for compatibility
 export const sendOtpEmail = ({ to, otp, purpose }) => sendOTPEmail(to, otp, purpose);
 
 export const hashOtp = (otp, email) => {

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 
+import { sendEmail, sendOTPEmail } from '../server/services/emailService.js';
+
 const PORT = 5097;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const DB_PATH = 'server/database.json';
@@ -260,6 +262,56 @@ describe('Career Guidance API, Auth, OTP, Security & Database Suite', () => {
       headers: { Authorization: `Bearer ${adminToken}` }
     });
     assert.equal(statsRes.status, 200);
+  });
+
+  test('Brevo HTTPS email sender builds exact API payload, handles errors safely & keeps user error simple', async () => {
+    const prevKey = process.env.BREVO_API_KEY;
+    const prevSender = process.env.BREVO_SENDER_EMAIL;
+    const prevFetch = globalThis.fetch;
+
+    let capturedUrl = '';
+    let capturedOpts = null;
+
+    try {
+      process.env.BREVO_API_KEY = 'xkeysib-test-value-not-real';
+      process.env.BREVO_SENDER_EMAIL = 'verified@careerguide.test';
+
+      globalThis.fetch = async (url, opts) => {
+        capturedUrl = url;
+        capturedOpts = opts;
+        return new Response(JSON.stringify({ messageId: '<brevo-test-123>' }), {
+          status: 201,
+          headers: { 'content-type': 'application/json' }
+        });
+      };
+
+      const okRes = await sendOTPEmail('recipient@example.com', '654321', 'registration');
+      assert.equal(okRes.sent, true);
+      assert.equal(okRes.provider, 'brevo');
+      assert.equal(capturedUrl, 'https://api.brevo.com/v3/smtp/email');
+      assert.equal(capturedOpts.method, 'POST');
+      assert.equal(capturedOpts.headers['api-key'], 'xkeysib-test-value-not-real');
+      assert.equal(capturedOpts.headers['content-type'], 'application/json');
+      const sentBody = JSON.parse(capturedOpts.body);
+      assert.deepEqual(sentBody.sender, {
+        name: 'Career Guidance and Information Portal',
+        email: 'verified@careerguide.test'
+      });
+      assert.deepEqual(sentBody.to, [{ email: 'recipient@example.com' }]);
+      assert.ok(sentBody.htmlContent.includes('654321'));
+
+      // Non-2xx from Brevo must return sent: false without throwing
+      globalThis.fetch = async () =>
+        new Response(JSON.stringify({ code: 'unauthorized', message: 'Invalid key' }), { status: 401 });
+      const failRes = await sendEmail({ to: 'recipient@example.com', subject: 'Test', htmlContent: '<p>Test</p>' });
+      assert.equal(failRes.sent, false);
+    } finally {
+      globalThis.fetch = prevFetch;
+      if (prevKey === undefined) delete process.env.BREVO_API_KEY;
+      else process.env.BREVO_API_KEY = prevKey;
+      if (prevSender === undefined) delete process.env.BREVO_SENDER_EMAIL;
+      else process.env.BREVO_SENDER_EMAIL = prevSender;
+    }
   });
 
   test('Public catalog, search, notifications & APK version endpoints', async () => {

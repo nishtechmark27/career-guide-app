@@ -455,21 +455,20 @@ const dispatchOtpEmailResponse = async (res, db, otpRecordId, cleanEmail, purpos
   if (process.env.NODE_ENV === 'production' && !emailResult?.sent) {
     db.otpVerifications = (db.otpVerifications || []).filter((o) => o.id !== otpRecordId);
     saveDB(db);
-    const reason = emailResult?.error ? `: ${emailResult.error}` : '. Verify EMAIL_FROM or configure SMTP credentials on the backend.';
     return res.status(502).json({
-      error: `OTP email delivery failed${reason}`
+      error: 'Could not send OTP, please try again'
     });
   }
   return res.json({
     success: true,
     message: emailResult?.sent
       ? successMessage
-      : 'OTP generated (external email blocked by Resend sandbox domain; check server console in dev or configure SMTP).',
+      : 'OTP generated (check dev server console when Brevo email variables are not configured).',
     email: cleanEmail,
     expiresInMinutes: 5,
     cooldownSeconds: 30,
     emailSent: Boolean(emailResult?.sent),
-    deliveryChannel: emailResult?.provider || 'console'
+    deliveryChannel: emailResult?.provider || 'brevo'
   });
 };
 
