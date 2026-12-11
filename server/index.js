@@ -47,8 +47,9 @@ app.use(
       if (/^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin)) return callback(null, true);
       if (/^https:\/\/[a-z0-9-]+\.netlify\.app$/i.test(origin)) return callback(null, true);
       if (/^https:\/\/nishtechmark27\.github\.io$/i.test(origin)) return callback(null, true);
-      if (/^(capacitor|ionic):\/\/localhost$/i.test(origin)) return callback(null, true);
-      if (process.env.NODE_ENV !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+)(:\d+)?$/i.test(origin)) {
+      if (/^(capacitor|ionic|https?):\/\/localhost(:\d+)?$/i.test(origin)) return callback(null, true);
+      if (/^https?:\/\/127\.0\.0\.1(:\d+)?$/i.test(origin)) return callback(null, true);
+      if (process.env.NODE_ENV !== 'production' && /^https?:\/\/(10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+)(:\d+)?$/i.test(origin)) {
         return callback(null, true);
       }
       if (configuredOrigins.length === 0 && process.env.NODE_ENV !== 'production') {

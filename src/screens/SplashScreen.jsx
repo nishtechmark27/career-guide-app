@@ -9,6 +9,7 @@ export const SplashScreen = () => {
 
   // Auto transition after 2.5s or click button
   useEffect(() => {
+    if (demoLoading) return undefined;
     const timer = setTimeout(() => {
       if (isAuthenticated) {
         navigate('dashboard');
@@ -17,7 +18,7 @@ export const SplashScreen = () => {
       }
     }, 2500);
     return () => clearTimeout(timer);
-  }, [isAuthenticated, navigate]);
+  }, [isAuthenticated, navigate, demoLoading]);
 
   const handleDemoStudent = async () => {
     if (demoLoading) return;

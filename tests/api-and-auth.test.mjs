@@ -83,8 +83,13 @@ describe('Career Guidance API, Auth, OTP, Security & Database Suite', () => {
     assert.equal(body.database?.localMongoRemoved, true);
   });
 
-  test('CORS allows Netlify and Vercel origins', async () => {
-    for (const origin of ['https://careerguidancea.netlify.app', 'https://career-guide-app.vercel.app']) {
+  test('CORS allows Netlify, Vercel, and Capacitor mobile origins', async () => {
+    for (const origin of [
+      'https://careerguidancea.netlify.app',
+      'https://career-guide-app.vercel.app',
+      'https://localhost',
+      'capacitor://localhost'
+    ]) {
       const res = await fetch(`${BASE_URL}/api/auth/admin/register/request-otp`, {
         method: 'OPTIONS',
         headers: {

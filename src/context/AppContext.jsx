@@ -291,9 +291,17 @@ export const AppProvider = ({ children }) => {
   // Auth Operations
   const completeAuth = (userData, token) => {
     if (token) localStorage.setItem('cg_token', token);
-    if (userData) setUser(userData);
+    localStorage.setItem('cg_auth', 'true');
+    if (userData) {
+      localStorage.setItem('cg_user', JSON.stringify(userData));
+      setUser(userData);
+    }
     setIsAuthenticated(true);
-    navigate('dashboard');
+    setHistoryStack(['dashboard']);
+    setCurrentScreen('dashboard');
+    if (typeof window !== 'undefined' && window.history?.pushState) {
+      window.history.pushState({ screen: 'dashboard' }, '', window.location.href);
+    }
   };
 
   const logout = () => {

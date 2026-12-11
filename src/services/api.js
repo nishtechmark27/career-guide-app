@@ -72,12 +72,33 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       }, 20000);
-    } catch (err) {
-      throw new Error(
-        err?.name === 'AbortError'
-          ? 'Authentication server timed out. Please try again.'
-          : 'Could not reach authentication server. Please check your internet connection.'
-      );
+    } catch (firstErr) {
+      // In local Vite dev mode, fall back to the deployed Railway API when localhost:5000 is not running
+      if (!import.meta.env.PROD && API_BASE_URL !== DEFAULT_PROD_API_URL) {
+        try {
+          res = await fetchFast(`${DEFAULT_PROD_API_URL}${endpoint}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          }, 20000);
+        } catch (prodErr) {
+          const networkErr = new Error(
+            prodErr?.name === 'AbortError'
+              ? 'Authentication server timed out. Please try again.'
+              : 'Could not reach authentication server. Please check your internet connection.'
+          );
+          networkErr.isNetworkError = true;
+          throw networkErr;
+        }
+      } else {
+        const networkErr = new Error(
+          firstErr?.name === 'AbortError'
+            ? 'Authentication server timed out. Please try again.'
+            : 'Could not reach authentication server. Please check your internet connection.'
+        );
+        networkErr.isNetworkError = true;
+        throw networkErr;
+      }
     }
     localStorage.setItem('cg_mobile_auth_mode', 'express');
     const data = await res.json().catch(() => ({}));
@@ -113,7 +134,32 @@ export const api = {
 
   // Sandbox Demo Login (student@email.com)
   async demoLogin(role = 'student') {
-    return this._postAuth('/api/auth/demo-login', { role }, 'Demo login failed');
+    try {
+      return await this._postAuth('/api/auth/demo-login', { role }, 'Demo login failed');
+    } catch (err) {
+      if (err?.isNetworkError && role === 'student') {
+        const demoUser = {
+          id: 'usr_1',
+          name: 'Aarav Sharma',
+          email: 'student@email.com',
+          phone: '+91 9876543210',
+          educationLevel: 'B.Tech CSE (6th Sem)',
+          college: 'National Institute of Technology',
+          stream: 'Computer Science & Engineering',
+          skills: ['Python', 'Data Structures', 'SQL', 'React', 'Machine Learning'],
+          interests: ['Artificial Intelligence', 'Software Systems', 'Cloud Computing'],
+          targetCareer: 'AI / Machine Learning Engineer',
+          role: 'student',
+          isVerified: true,
+          isActive: true
+        };
+        const token = 'demo-offline-student-token';
+        localStorage.setItem('cg_token', token);
+        localStorage.setItem('cg_mobile_auth_mode', 'demo-offline');
+        return { success: true, demo: true, offlineFallback: true, token, user: demoUser };
+      }
+      throw err;
+    }
   },
 
   async getProfile() {
