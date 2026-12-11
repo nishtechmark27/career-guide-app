@@ -1,11 +1,37 @@
 import crypto from "crypto";
+import dns from "dns";
+
+dns.setDefaultResultOrder("ipv4first");
 
 const BREVO_ENDPOINT = "https://api.brevo.com/v3/smtp/email";
 const BREVO_TIMEOUT_MS = 10000;
 const APP_NAME = "Career Guidance and Information Portal";
 
+const stripQuotes = (val) => String(val || "").trim().replace(/^['"]+|['"]+$/g, "").trim();
+
 const isPlaceholder = (val) =>
-  /your_|yourgmail|your16char|placeholder|example\.com/i.test(String(val || ""));
+  /your_|yourgmail|your16char|placeholder|example\.com/i.test(stripQuotes(val));
+
+const extractEmail = (raw) => {
+  const cleaned = stripQuotes(raw);
+  const angleMatch = cleaned.match(/<([^>\s]+@[^>\s]+)>/);
+  const email = (angleMatch ? angleMatch[1] : cleaned).trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : "";
+};
+
+let lastEmailErrorReason = "";
+
+export const getEmailConfigStatus = () => {
+  const apiKey = stripQuotes(process.env.BREVO_API_KEY);
+  const senderEmail = extractEmail(process.env.BREVO_SENDER_EMAIL);
+  return {
+    provider: "brevo-https",
+    apiKeyConfigured: Boolean(apiKey && !isPlaceholder(apiKey)),
+    apiKeyFormatValid: apiKey.startsWith("xkeysib-"),
+    senderEmailConfigured: Boolean(senderEmail && !isPlaceholder(senderEmail)),
+    lastFailureReason: lastEmailErrorReason || null
+  };
+};
 
 const buildOtpHtml = (heading, message, otp) => `
   <div style="background:#f4f6fb;padding:35px 15px;font-family:Arial,sans-serif;">
@@ -40,11 +66,14 @@ const buildOtpHtml = (heading, message, otp) => `
 `;
 
 export const sendEmail = async ({ to, subject, htmlContent }) => {
-  const apiKey = (process.env.BREVO_API_KEY || "").trim();
-  const senderEmail = (process.env.BREVO_SENDER_EMAIL || "").trim();
+  const apiKey = stripQuotes(process.env.BREVO_API_KEY);
+  const senderEmail = extractEmail(process.env.BREVO_SENDER_EMAIL);
 
   if (!apiKey || isPlaceholder(apiKey) || !senderEmail || isPlaceholder(senderEmail)) {
-    console.error("[BREVO MAIL ERROR] Missing or invalid BREVO_API_KEY or BREVO_SENDER_EMAIL environment variable.");
+    lastEmailErrorReason = !apiKey || isPlaceholder(apiKey)
+      ? "Missing BREVO_API_KEY"
+      : "Missing or invalid BREVO_SENDER_EMAIL";
+    console.error(`[BREVO MAIL ERROR] ${lastEmailErrorReason}`);
     return { sent: false, provider: "brevo" };
   }
 
@@ -74,14 +103,17 @@ export const sendEmail = async ({ to, subject, htmlContent }) => {
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
+      lastEmailErrorReason = `HTTP ${response.status}: ${data?.message || data?.code || "Brevo rejected request"}`;
       console.error(`[BREVO MAIL ERROR] HTTP ${response.status}:`, JSON.stringify(data));
       return { sent: false, provider: "brevo" };
     }
 
+    lastEmailErrorReason = "";
     console.log(`✔ Email delivered via Brevo HTTPS API (ID: ${data?.messageId || "ok"})`);
     return { sent: true, provider: "brevo", id: data?.messageId };
   } catch (err) {
-    console.error("[BREVO MAIL ERROR] Request failed:", err?.name === "AbortError" ? `Timed out after ${BREVO_TIMEOUT_MS}ms` : err?.message || err);
+    lastEmailErrorReason = err?.name === "AbortError" ? `Timed out after ${BREVO_TIMEOUT_MS}ms` : (err?.message || "Network error");
+    console.error("[BREVO MAIL ERROR] Request failed:", lastEmailErrorReason);
     return { sent: false, provider: "brevo" };
   } finally {
     clearTimeout(timer);

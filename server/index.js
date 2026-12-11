@@ -10,7 +10,7 @@ import jwt from 'jsonwebtoken';
 import { getDB, saveDB } from './db.js';
 import { supabaseServer, verifyPasswordViaSupabaseAuth } from './config/supabase.js';
 import { supabaseStore } from './supabaseStore.js';
-import { hashOtp, generate6DigitOtp, sendOTPEmail } from './services/emailService.js';
+import { hashOtp, generate6DigitOtp, sendOTPEmail, getEmailConfigStatus } from './services/emailService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -319,6 +319,7 @@ app.get('/api/health', async (req, res) => {
     res.json({
       status: 'online',
       service: 'Career Guidance and Information Portal REST API',
+      email: getEmailConfigStatus(),
       database: {
         engine: 'Supabase Postgres + Persistent JSON Store',
         supabaseUrl: process.env.SUPABASE_URL || 'https://udfgeqomkfaoonizykbe.supabase.co',
