@@ -30,20 +30,6 @@ const fetchFast = async (urlOrPath, options = {}, timeoutMs = 3000) => {
   }
 };
 
-const formatSbUser = (sbUser, extra = {}) => ({
-  id: sbUser.id,
-  name: sbUser.user_metadata?.name || extra.name || sbUser.email?.split('@')[0] || 'Student User',
-  email: sbUser.email,
-  phone: sbUser.user_metadata?.phone || extra.phone || '',
-  role: sbUser.app_metadata?.role === 'admin' ? 'admin' : 'student',
-  educationLevel: sbUser.user_metadata?.educationLevel || extra.educationLevel || 'Undergraduate',
-  college: sbUser.user_metadata?.college || extra.college || 'University / College',
-  stream: sbUser.user_metadata?.stream || extra.stream || 'Computer Science',
-  targetCareer: 'AI/ML Engineer',
-  skills: ['Problem Solving', 'Communication'],
-  joinDate: new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
-});
-
 const fetchSbCatalog = async (table, idCol, extraMap = (x) => x) => {
   const { data, error } = await supabase.from(table).select('*');
   if (error || !Array.isArray(data)) return null;
@@ -75,10 +61,9 @@ export const api = {
   },
 
   // =========================================================================
-  // MANDATORY OTP AUTHENTICATION API
+  // MANDATORY OTP AUTHENTICATION API (Backend + Brevo HTTPS Email)
   // =========================================================================
 
-  // Helper for OTP fetch calls with Serverless Supabase Auth fallback when Node API is offline
   async _postAuth(endpoint, payload, fallbackError) {
     let res;
     try {
@@ -86,90 +71,19 @@ export const api = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
-      }, 15000);
-      localStorage.setItem('cg_mobile_auth_mode', 'express');
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || fallbackError);
-      if (data.token) localStorage.setItem('cg_token', data.token);
-      return data;
+      }, 20000);
     } catch (err) {
-      // Only fall back to Supabase Auth on network/timeout failure, never on validation errors
-      const isNetworkDown = err?.name === 'AbortError' || err instanceof TypeError || /failed to fetch/i.test(err?.message || '');
-      if (!isNetworkDown) throw err;
+      throw new Error(
+        err?.name === 'AbortError'
+          ? 'Authentication server timed out. Please try again.'
+          : 'Could not reach authentication server. Please check your internet connection.'
+      );
     }
-
-    const email = String(payload.email || '').trim().toLowerCase();
-    localStorage.setItem('cg_mobile_auth_mode', 'supabase');
-
-    if (endpoint === '/api/auth/login/request-otp') {
-      const pw = await supabase.auth.signInWithPassword({ email, password: payload.password });
-      if (pw.error || !pw.data?.user) throw new Error('Invalid email or password.');
-      await supabase.auth.signOut().catch(() => null);
-      const otpRes = await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
-      if (otpRes.error) throw new Error(otpRes.error.message || 'Unable to send login OTP.');
-      return { success: true, email, cooldownSeconds: 60 };
-    }
-
-    if (endpoint === '/api/auth/register/request-otp') {
-      const signRes = await supabase.auth.signUp({
-        email,
-        password: payload.password,
-        options: {
-          data: {
-            name: payload.name,
-            phone: payload.phone,
-            educationLevel: payload.educationLevel,
-            college: payload.college,
-            stream: payload.stream
-          }
-        }
-      });
-      if (signRes.error) throw new Error(signRes.error.message || fallbackError);
-      sessionStorage.setItem('cg_pending_reg', JSON.stringify(payload));
-      // Ensure OTP dispatch if auto-confirm is active
-      if (signRes.data?.session) {
-        await supabase.auth.signOut().catch(() => null);
-        await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: false } }).catch(() => null);
-      }
-      return { success: true, email, cooldownSeconds: 60 };
-    }
-
-    if (endpoint === '/api/auth/login/verify-otp' || endpoint === '/api/auth/register/verify-otp') {
-      const isReg = endpoint.includes('register');
-      let vRes = await supabase.auth.verifyOtp({ email, token: payload.otp, type: isReg ? 'signup' : 'email' });
-      if (vRes.error && isReg) {
-        vRes = await supabase.auth.verifyOtp({ email, token: payload.otp, type: 'email' });
-      }
-      if (vRes.error || !vRes.data?.session || !vRes.data?.user) {
-        throw new Error(vRes.error?.message || 'Invalid or expired OTP code.');
-      }
-      const pendingExtra = JSON.parse(sessionStorage.getItem('cg_pending_reg') || '{}');
-      const formattedUser = formatSbUser(vRes.data.user, pendingExtra);
-      sessionStorage.removeItem('cg_pending_reg');
-      localStorage.setItem('cg_token', vRes.data.session.access_token);
-      await Promise.resolve(
-        supabase.from('student_profiles').upsert({
-          user_id: vRes.data.user.id,
-          full_name: formattedUser.name,
-          email: formattedUser.email,
-          phone: formattedUser.phone,
-          education_level: formattedUser.educationLevel,
-          college: formattedUser.college,
-          stream: formattedUser.stream
-        }, { onConflict: 'email' })
-      ).catch(() => null);
-      return { success: true, token: vRes.data.session.access_token, user: formattedUser };
-    }
-
-    if (endpoint === '/api/auth/resend-otp') {
-      const r = payload.purpose === 'registration'
-        ? await supabase.auth.resend({ type: 'signup', email })
-        : await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
-      if (r.error) throw new Error(r.error.message || 'Please wait before resending.');
-      return { success: true, cooldownSeconds: 60 };
-    }
-
-    throw new Error(fallbackError);
+    localStorage.setItem('cg_mobile_auth_mode', 'express');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || fallbackError);
+    if (data.token) localStorage.setItem('cg_token', data.token);
+    return data;
   },
 
   // Step 1 of Login: validate credentials & request OTP

@@ -60,7 +60,6 @@ const fetchLatestGithubReleaseClient = async () => {
 };
 
 const getAdminToken = () => localStorage.getItem('cg_admin_token') || '';
-const getAuthMode = () => localStorage.getItem('cg_admin_auth_mode') || 'express';
 
 const apiRequest = async (path, options = {}) => {
   if (!API_BASE) {
@@ -192,14 +191,6 @@ const buildSupabaseEntityRow = (entityType, item, resolvedId) => {
     badge: item.badge || 'Announcement',
     is_published: item.isPublished !== false
   };
-};
-
-const verifyAdminInSupabase = async (user) => {
-  if (user?.app_metadata?.role === 'admin' || user?.app_metadata?.role === 'super_admin') return true;
-  const { data } = await safeSb(
-    supabase.from('admin_users').select('id, is_active').eq('email', user?.email).eq('is_active', true).maybeSingle()
-  );
-  return Boolean(data?.id);
 };
 
 // Normalize fields between Supabase snake_case & Express camelCase
@@ -368,73 +359,19 @@ export const portalService = {
   },
 
   // ===========================================================================
-  // ADMIN AUTHENTICATION (Express JWT OR Serverless Supabase Auth + Email OTP)
+  // ADMIN AUTHENTICATION (Backend JWT + Brevo Email OTP)
   // ===========================================================================
   async requestAdminOtp(email, password) {
-    try {
-      const res = await apiRequest('/api/auth/login/request-otp', {
-        method: 'POST',
-        body: JSON.stringify({ email, password })
-      });
-      localStorage.setItem('cg_admin_auth_mode', 'express');
-      await supabase.auth.signInWithPassword({ email, password }).catch(() => null);
-      return res;
-    } catch (err) {
-      if (!err.isOffline) throw err;
-      // Serverless Supabase Auth fallback when local Node backend is stopped
-      const pwRes = await supabase.auth.signInWithPassword({ email, password });
-      if (pwRes.error || !pwRes.data?.user) {
-        throw new Error('Invalid administrator email or password.');
-      }
-      const isAdmin = await verifyAdminInSupabase(pwRes.data.user);
-      await supabase.auth.signOut().catch(() => null);
-      if (!isAdmin) {
-        throw new Error('Access denied: Administrator privileges are required.');
-      }
-      const otpRes = await supabase.auth.signInWithOtp({
-        email,
-        options: { shouldCreateUser: false }
-      });
-      if (otpRes.error) {
-        throw new Error(otpRes.error.message || 'Unable to send verification OTP via Supabase.');
-      }
-      localStorage.setItem('cg_admin_auth_mode', 'supabase');
-      return {
-        success: true,
-        email,
-        emailSent: true,
-        deliveryChannel: 'supabase',
-        cooldownSeconds: 60
-      };
-    }
+    const res = await apiRequest('/api/auth/login/request-otp', {
+      method: 'POST',
+      body: JSON.stringify({ email, password })
+    });
+    localStorage.setItem('cg_admin_auth_mode', 'express');
+    await supabase.auth.signInWithPassword({ email, password }).catch(() => null);
+    return res;
   },
 
   async verifyAdminOtp(email, otp) {
-    if (getAuthMode() === 'supabase') {
-      const { data, error } = await supabase.auth.verifyOtp({
-        email,
-        token: otp,
-        type: 'email'
-      });
-      if (error || !data?.session || !data?.user) {
-        throw new Error(error?.message || 'Invalid or expired OTP code.');
-      }
-      const isAdmin = await verifyAdminInSupabase(data.user);
-      if (!isAdmin) {
-        await supabase.auth.signOut().catch(() => null);
-        throw new Error('Access denied: Administrator privileges are required.');
-      }
-      const formattedUser = {
-        id: data.user.id,
-        name: data.user.user_metadata?.name || 'Platform Administrator',
-        email: data.user.email,
-        role: 'admin'
-      };
-      localStorage.setItem('cg_admin_token', data.session.access_token);
-      localStorage.setItem('cg_admin_user', JSON.stringify(formattedUser));
-      return { success: true, token: data.session.access_token, user: formattedUser };
-    }
-
     const res = await apiRequest('/api/auth/login/verify-otp', {
       method: 'POST',
       body: JSON.stringify({ email, otp })
@@ -442,6 +379,7 @@ export const portalService = {
     if (res.user?.role !== 'admin') {
       throw new Error('Access denied: Administrator privileges are required.');
     }
+    localStorage.setItem('cg_admin_auth_mode', 'express');
     if (res.token) {
       localStorage.setItem('cg_admin_token', res.token);
       localStorage.setItem('cg_admin_user', JSON.stringify(res.user));
@@ -450,11 +388,7 @@ export const portalService = {
   },
 
   async resendAdminOtp(email, purpose = 'login') {
-    if (getAuthMode() === 'supabase') {
-      const { error } = await supabase.auth.signInWithOtp({ email });
-      if (error) throw new Error(error.message || 'Please wait before requesting a new OTP.');
-      return { success: true, cooldownSeconds: 60, emailSent: true, deliveryChannel: 'supabase' };
-    }
+    localStorage.setItem('cg_admin_auth_mode', 'express');
     return apiRequest('/api/auth/resend-otp', {
       method: 'POST',
       body: JSON.stringify({ email, purpose })
