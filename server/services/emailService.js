@@ -21,6 +21,7 @@ const getSmtpTransporter = () => {
     host,
     port,
     secure: port === 465,
+    family: 4,
     auth: { user, pass },
     connectionTimeout: 10000,
     greetingTimeout: 10000,
@@ -94,8 +95,10 @@ export const sendOTPEmail = async (email, otp, purpose) => {
   const transporter = getSmtpTransporter();
   if (transporter) {
     try {
+      const emailFromIsSandbox = /onboarding@resend\.dev/i.test(process.env.EMAIL_FROM || "");
       const fromAddress =
         process.env.SMTP_FROM ||
+        (!emailFromIsSandbox && process.env.EMAIL_FROM) ||
         `"Career Guidance and Information Portal" <${process.env.SMTP_USER}>`;
       const info = await transporter.sendMail({
         from: fromAddress,
