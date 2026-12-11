@@ -29,6 +29,24 @@ const getSmtpTransporter = () => {
   });
 };
 
+const parseSenderAddress = (raw, fallbackEmail) => {
+  const str = String(raw || "").trim();
+  const match = str.match(/^(?:"?([^"<]+)"?\s*)?<([^>\s]+@[^>\s]+)>$/);
+  if (match) {
+    return {
+      name: (match[1] || "Career Guidance and Information Portal").trim(),
+      email: match[2].trim()
+    };
+  }
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(str)) {
+    return { name: "Career Guidance and Information Portal", email: str };
+  }
+  return {
+    name: "Career Guidance and Information Portal",
+    email: fallbackEmail || "noreply@careerguide.app"
+  };
+};
+
 const buildOtpHtml = (heading, message, otp) => `
   <div style="background:#f4f6fb;padding:35px 15px;font-family:Arial,sans-serif;">
     <div style="max-width:500px;margin:auto;background:#ffffff;padding:35px;border-radius:14px;border:1px solid #e2e8f0;">
@@ -89,9 +107,51 @@ export const sendOTPEmail = async (email, otp, purpose) => {
 
   const html = buildOtpHtml(heading, message, otp);
 
-  let lastSmtpError = "";
+  let lastEmailError = "";
 
-  // 1. Prefer Nodemailer SMTP when SMTP credentials are configured
+  // 1. Prefer Brevo HTTPS API (port 443 — bypasses Railway outbound SMTP firewall)
+  const brevoApiKey = (process.env.BREVO_API_KEY || "").trim();
+  if (brevoApiKey && !isPlaceholder(brevoApiKey)) {
+    try {
+      const emailFromIsSandbox = /onboarding@resend\.dev/i.test(process.env.EMAIL_FROM || "");
+      const rawFrom =
+        process.env.BREVO_FROM ||
+        process.env.SMTP_FROM ||
+        (!emailFromIsSandbox && process.env.EMAIL_FROM) ||
+        process.env.SMTP_USER;
+      const sender = parseSenderAddress(rawFrom, process.env.SMTP_USER);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12000);
+      const brevoRes = await fetch("https://api.brevo.com/v3/smtp/email", {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          "api-key": brevoApiKey,
+          "Content-Type": "application/json",
+          Accept: "application/json"
+        },
+        body: JSON.stringify({
+          sender,
+          to: [{ email }],
+          subject,
+          htmlContent: html
+        })
+      });
+      clearTimeout(timer);
+      const brevoData = await brevoRes.json().catch(() => ({}));
+      if (brevoRes.ok && brevoData?.messageId) {
+        console.log(`✔ Email delivered via Brevo HTTPS API (ID: ${brevoData.messageId})`);
+        return { sent: true, provider: "brevo", id: brevoData.messageId };
+      }
+      lastEmailError = `Brevo API failed (${brevoRes.status}): ${brevoData?.message || "Unknown error"}`;
+      console.warn(lastEmailError);
+    } catch (brevoErr) {
+      lastEmailError = `Brevo API error: ${brevoErr?.message || "Request failed"}`;
+      console.warn(lastEmailError);
+    }
+  }
+
+  // 2. Fallback to Nodemailer SMTP when SMTP credentials are configured
   const transporter = getSmtpTransporter();
   if (transporter) {
     try {
@@ -109,18 +169,19 @@ export const sendOTPEmail = async (email, otp, purpose) => {
       console.log(`✔ Email delivered via Nodemailer SMTP (ID: ${info.messageId})`);
       return { sent: true, provider: "smtp", id: info.messageId };
     } catch (smtpErr) {
-      lastSmtpError = smtpErr.message || "SMTP delivery failed";
-      console.warn("Nodemailer SMTP warning:", lastSmtpError);
+      const smtpMsg = `SMTP failed (${smtpErr.message || "SMTP delivery failed"})`;
+      lastEmailError = lastEmailError ? `${lastEmailError}; ${smtpMsg}` : smtpMsg;
+      console.warn("Nodemailer SMTP warning:", smtpErr.message);
     }
   }
 
-  // 2. Fallback / Primary Resend API delivery
+  // 3. Fallback Resend HTTPS API delivery
   try {
     const resend = getResendClient();
     if (!resend) {
-      const configMsg = lastSmtpError
-        ? `SMTP failed (${lastSmtpError}) and RESEND_API_KEY is not set.`
-        : "Neither SMTP nor RESEND_API_KEY is configured in backend environment variables.";
+      const configMsg = lastEmailError
+        ? `${lastEmailError} and RESEND_API_KEY is not set.`
+        : "Neither BREVO_API_KEY, SMTP, nor RESEND_API_KEY is configured in backend environment variables.";
       console.warn("ℹ " + configMsg);
       return { sent: false, provider: "console", error: configMsg };
     }
@@ -140,8 +201,8 @@ export const sendOTPEmail = async (email, otp, purpose) => {
     }
 
     if (error) {
-      const combinedError = lastSmtpError
-        ? `${error.message} (SMTP error: ${lastSmtpError})`
+      const combinedError = lastEmailError
+        ? `${error.message} (${lastEmailError})`
         : error.message;
       console.warn("Resend API warning:", combinedError);
       return { sent: false, provider: "console", error: combinedError };
