@@ -2010,6 +2010,11 @@ app.use('/api', (req, res) => {
   res.status(404).json({ error: `API endpoint not found: ${req.method} ${req.originalUrl}` });
 });
 
+// Favicon handler so browser requests never log 404 console errors
+app.get('/favicon.ico', (_req, res) => {
+  res.status(204).end();
+});
+
 // Production Static Serving (Express 5-safe — avoids path-to-regexp '*' crash)
 if (process.env.NODE_ENV === 'production') {
   const distDir = path.join(__dirname, '../dist');
@@ -2023,6 +2028,25 @@ if (process.env.NODE_ENV === 'production') {
       return next();
     });
   }
+} else {
+  // Dev root landing page guiding directly to running Vite frontends and API health
+  app.get('/', (_req, res) => {
+    res.status(200).type('html').send(`<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Career Guidance API</title></head>
+<body style="font-family:system-ui,-apple-system,sans-serif;background:#f8fbff;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px">
+  <div style="max-width:460px;width:100%;background:#fff;border:1px solid #dbeafe;border-radius:16px;padding:28px;box-shadow:0 10px 30px rgba(37,99,235,.08)">
+    <h1 style="margin:0 0 8px;font-size:20px">Career Guidance REST API</h1>
+    <p style="margin:0 0 18px;color:#475569;font-size:14px">Backend is running on port ${PORT}. Open one of the web apps below:</p>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <a href="http://localhost:5175" style="padding:12px 16px;border-radius:10px;background:#2563eb;color:#fff;text-decoration:none;font-weight:600;text-align:center">Open Public Website &amp; Admin Portal (localhost:5175)</a>
+      <a href="http://localhost:5173" style="padding:12px 16px;border-radius:10px;background:#eef2ff;color:#1d4ed8;text-decoration:none;font-weight:600;text-align:center">Open Student Mobile Web App (localhost:5173)</a>
+      <a href="/api/health" style="padding:10px 14px;border-radius:10px;border:1px solid #e2e8f0;color:#475569;text-decoration:none;font-size:13px;text-align:center">View API Health JSON (/api/health)</a>
+    </div>
+  </div>
+</body>
+</html>`);
+  });
 }
 
 // Global error handler (logs error message safely without leaking secrets)

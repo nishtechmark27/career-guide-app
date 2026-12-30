@@ -102,7 +102,12 @@ export const api = {
     }
     localStorage.setItem('cg_mobile_auth_mode', 'express');
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || fallbackError);
+    if (!res.ok) {
+      const isMissingCloudApp = res.status === 404 && /application not found/i.test(data.message || '');
+      const err = new Error(isMissingCloudApp ? 'Cloud backend is offline right now.' : (data.error || fallbackError));
+      if (isMissingCloudApp) err.isNetworkError = true;
+      throw err;
+    }
     if (data.token) localStorage.setItem('cg_token', data.token);
     return data;
   },

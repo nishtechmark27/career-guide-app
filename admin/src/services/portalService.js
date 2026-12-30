@@ -61,18 +61,11 @@ const fetchLatestGithubReleaseClient = async () => {
 
 const getAdminToken = () => localStorage.getItem('cg_admin_token') || '';
 
-const apiRequest = async (path, options = {}) => {
-  if (!API_BASE) {
-    const err = new Error('Backend API URL is not configured.');
-    err.isOffline = true;
-    throw err;
-  }
-  const token = getAdminToken();
+const doFetchWithTimeout = async (url, options, token) => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
-  let res;
   try {
-    res = await fetch(`${API_BASE}${path}`, {
+    return await fetch(url, {
       ...options,
       signal: controller.signal,
       headers: {
@@ -81,22 +74,60 @@ const apiRequest = async (path, options = {}) => {
         ...(options.headers || {})
       }
     });
-  } catch (networkErr) {
-    const isTimeout = networkErr?.name === 'AbortError';
-    const err = new Error(
-      isTimeout
-        ? 'Backend server timed out while processing your request. Please try again.'
-        : 'Backend unavailable. Could not connect to the server right now.'
-    );
-    err.isOffline = true;
-    throw err;
   } finally {
     clearTimeout(timer);
   }
+};
+
+const apiRequest = async (path, options = {}) => {
+  if (!API_BASE) {
+    const err = new Error('Backend API URL is not configured.');
+    err.isOffline = true;
+    throw err;
+  }
+  const token = getAdminToken();
+  let res;
+  try {
+    res = await doFetchWithTimeout(`${API_BASE}${path}`, options, token);
+    // In local Vite dev, fall back to localhost:5000 if a configured remote API is down/404
+    if (!import.meta.env.PROD && res.status === 404 && API_BASE !== 'http://localhost:5000') {
+      res = await doFetchWithTimeout(`http://localhost:5000${path}`, options, token);
+    }
+  } catch (networkErr) {
+    if (!import.meta.env.PROD && API_BASE !== 'http://localhost:5000') {
+      try {
+        res = await doFetchWithTimeout(`http://localhost:5000${path}`, options, token);
+      } catch (localErr) {
+        const isTimeout = localErr?.name === 'AbortError';
+        const err = new Error(
+          isTimeout
+            ? 'Backend server timed out while processing your request. Please try again.'
+            : 'Backend unavailable. Could not connect to the server right now.'
+        );
+        err.isOffline = true;
+        throw err;
+      }
+    } else {
+      const isTimeout = networkErr?.name === 'AbortError';
+      const err = new Error(
+        isTimeout
+          ? 'Backend server timed out while processing your request. Please try again.'
+          : 'Backend unavailable. Could not connect to the server right now.'
+      );
+      err.isOffline = true;
+      throw err;
+    }
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const err = new Error(data.error || data.message || `Request failed (${res.status})`);
+    const isMissingCloudApp = res.status === 404 && /application not found/i.test(data.message || '');
+    const err = new Error(
+      isMissingCloudApp
+        ? 'Cloud backend service is currently offline. Start local backend (port 5000) or use Demo Admin Login.'
+        : (data.error || data.message || `Request failed (${res.status})`)
+    );
     err.status = res.status;
+    if (isMissingCloudApp) err.isOffline = true;
     throw err;
   }
   return data;
@@ -421,19 +452,40 @@ export const portalService = {
   },
 
   async demoAdminLogin() {
-    const res = await apiRequest('/api/auth/demo-login', {
-      method: 'POST',
-      body: JSON.stringify({ role: 'admin' })
-    });
-    if (res.user?.role !== 'admin') {
-      throw new Error('Demo administrator login failed.');
+    try {
+      const res = await apiRequest('/api/auth/demo-login', {
+        method: 'POST',
+        body: JSON.stringify({ role: 'admin' })
+      });
+      if (res.user?.role !== 'admin') {
+        throw new Error('Demo administrator login failed.');
+      }
+      localStorage.setItem('cg_admin_auth_mode', 'express');
+      if (res.token) {
+        localStorage.setItem('cg_admin_token', res.token);
+        localStorage.setItem('cg_admin_user', JSON.stringify(res.user));
+      }
+      return res;
+    } catch (err) {
+      if (err?.isOffline) {
+        const demoAdmin = {
+          id: 'usr_admin',
+          name: 'Dr. Kavita Rao',
+          email: 'admin@careerguide.com',
+          designation: 'Portal Administrator',
+          organization: 'Career Guidance Portal',
+          role: 'admin',
+          isVerified: true,
+          isActive: true
+        };
+        const token = 'demo-offline-admin-token';
+        localStorage.setItem('cg_admin_auth_mode', 'supabase-demo');
+        localStorage.setItem('cg_admin_token', token);
+        localStorage.setItem('cg_admin_user', JSON.stringify(demoAdmin));
+        return { success: true, demo: true, offlineFallback: true, token, user: demoAdmin };
+      }
+      throw err;
     }
-    localStorage.setItem('cg_admin_auth_mode', 'express');
-    if (res.token) {
-      localStorage.setItem('cg_admin_token', res.token);
-      localStorage.setItem('cg_admin_user', JSON.stringify(res.user));
-    }
-    return res;
   },
 
   async signOutAdmin() {
